@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, dialog } from "electron";
 import { createServer } from "http";
 import path from "path";
 import { initStorage } from "./server/storage";
@@ -35,11 +35,7 @@ function createWindow(port: number): void {
       nodeIntegration: false,
     },
     title: "Планировщик",
-    show: false,
-  });
-
-  mainWindow.once("ready-to-show", () => {
-    mainWindow?.show();
+    show: true,
   });
 
   mainWindow.loadURL(`http://127.0.0.1:${port}`);
@@ -50,16 +46,25 @@ function createWindow(port: number): void {
 }
 
 app.whenReady().then(async () => {
-  const frontendPath = app.isPackaged
-    ? path.join(process.resourcesPath, "frontend")
-    : path.join(__dirname, "..", "resources", "frontend");
+  try {
+    const frontendPath = app.isPackaged
+      ? path.join(process.resourcesPath, "frontend")
+      : path.join(__dirname, "..", "resources", "frontend");
 
-  const port = await startServer(frontendPath);
-  createWindow(port);
+    const port = await startServer(frontendPath);
+    createWindow(port);
+  } catch (err) {
+    dialog.showErrorBox(
+      "Ошибка запуска",
+      `Не удалось запустить сервер:\n\n${err instanceof Error ? err.message : String(err)}`
+    );
+    app.quit();
+  }
 
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow(port);
+      app.relaunch();
+      app.quit();
     }
   });
 });

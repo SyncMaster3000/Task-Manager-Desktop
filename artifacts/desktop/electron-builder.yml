@@ -1,5 +1,6 @@
 appId: ru.planner.desktop
 productName: "Планировщик"
+executableName: planner
 copyright: "2026"
 
 directories:
