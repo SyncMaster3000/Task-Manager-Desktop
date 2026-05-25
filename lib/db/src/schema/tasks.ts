@@ -1,0 +1,26 @@
+import { pgTable, serial, text, boolean, date, timestamp } from "drizzle-orm/pg-core";
+import { createInsertSchema } from "drizzle-zod";
+import { z } from "zod/v4";
+
+export const tasksTable = pgTable("tasks", {
+  id: serial("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description"),
+  assignee: text("assignee").notNull(),
+  dueDate: date("due_date").notNull(),
+  completed: boolean("completed").notNull().default(false),
+  completionNote: text("completion_note"),
+  completedAt: timestamp("completed_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const insertTaskSchema = createInsertSchema(tasksTable).omit({
+  id: true,
+  completed: true,
+  completionNote: true,
+  completedAt: true,
+  createdAt: true,
+});
+
+export type InsertTask = z.infer<typeof insertTaskSchema>;
+export type Task = typeof tasksTable.$inferSelect;

@@ -3,20 +3,23 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: Task Planner API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: tasks
+    description: Task management
+  - name: reports
+    description: Reports and analytics
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,6 +27,237 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /tasks:
+    get:
+      operationId: listTasks
+      tags: [tasks]
+      summary: List all tasks
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [all, active, completed]
+          description: Filter by status
+      responses:
+        "200":
+          description: List of tasks
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Task"
+    post:
+      operationId: createTask
+      tags: [tasks]
+      summary: Create a new task
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskInput"
+      responses:
+        "201":
+          description: Created task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+
+  /tasks/{id}:
+    get:
+      operationId: getTask
+      tags: [tasks]
+      summary: Get a task by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateTask
+      tags: [tasks]
+      summary: Update a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskUpdate"
+      responses:
+        "200":
+          description: Updated task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: Delete a task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
+  /tasks/{id}/complete:
+    post:
+      operationId: completeTask
+      tags: [tasks]
+      summary: Mark a task as completed with a note
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompletionNote"
+      responses:
+        "200":
+          description: Completed task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+
+  /tasks/{id}/reopen:
+    post:
+      operationId: reopenTask
+      tags: [tasks]
+      summary: Reopen a completed task
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Reopened task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+
+  /tasks/import:
+    post:
+      operationId: importTasks
+      tags: [tasks]
+      summary: Import tasks from JSON backup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TaskImport"
+      responses:
+        "200":
+          description: Import result
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImportResult"
+
+  /reports/stats:
+    get:
+      operationId: getStats
+      tags: [reports]
+      summary: Get task statistics summary
+      responses:
+        "200":
+          description: Stats
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TaskStats"
+
+  /reports/monthly:
+    get:
+      operationId: getMonthlyReport
+      tags: [reports]
+      summary: Get tasks grouped by month for a specific year-month
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema:
+            type: integer
+        - name: month
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Monthly report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonthlyReport"
+
+  /reports/yearly:
+    get:
+      operationId: getYearlyReport
+      tags: [reports]
+      summary: Get tasks grouped by month for a full year
+      parameters:
+        - name: year
+          in: query
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Yearly report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/YearlyReport"
+
+  /reports/available-periods:
+    get:
+      operationId: getAvailablePeriods
+      tags: [reports]
+      summary: Get available years and months that have tasks
+      responses:
+        "200":
+          description: Available periods
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvailablePeriods"
+
 components:
   schemas:
     HealthStatus:
@@ -34,3 +268,194 @@ components:
       required:
         - status
 
+    Task:
+      type: object
+      required: [id, name, assignee, dueDate, completed, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: ["string", "null"]
+        assignee:
+          type: string
+        dueDate:
+          type: string
+          format: date
+        completed:
+          type: boolean
+        completionNote:
+          type: ["string", "null"]
+        completedAt:
+          type: ["string", "null"]
+        createdAt:
+          type: string
+
+    TaskInput:
+      type: object
+      required: [name, assignee, dueDate]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        assignee:
+          type: string
+          minLength: 1
+        dueDate:
+          type: string
+          format: date
+
+    TaskUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        assignee:
+          type: string
+          minLength: 1
+        dueDate:
+          type: string
+          format: date
+
+    CompletionNote:
+      type: object
+      required: [note]
+      properties:
+        note:
+          type: string
+
+    TaskImport:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskInput"
+
+    ImportResult:
+      type: object
+      required: [imported, total]
+      properties:
+        imported:
+          type: integer
+        total:
+          type: integer
+
+    TaskStats:
+      type: object
+      required: [total, active, completed, overdue, dueToday, dueTomorrow]
+      properties:
+        total:
+          type: integer
+        active:
+          type: integer
+        completed:
+          type: integer
+        overdue:
+          type: integer
+        dueToday:
+          type: integer
+        dueTomorrow:
+          type: integer
+
+    ReportTask:
+      type: object
+      required: [id, name, assignee, dueDate, completed]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        description:
+          type: ["string", "null"]
+        assignee:
+          type: string
+        dueDate:
+          type: string
+        completed:
+          type: boolean
+        completionNote:
+          type: ["string", "null"]
+        completedAt:
+          type: ["string", "null"]
+
+    MonthReport:
+      type: object
+      required: [monthName, year, month, tasks, completed, inProgress, overdue]
+      properties:
+        monthName:
+          type: string
+        year:
+          type: integer
+        month:
+          type: integer
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportTask"
+        completed:
+          type: integer
+        inProgress:
+          type: integer
+        overdue:
+          type: integer
+
+    MonthlyReport:
+      type: object
+      required: [year, month, monthName, tasks, completed, inProgress, overdue]
+      properties:
+        year:
+          type: integer
+        month:
+          type: integer
+        monthName:
+          type: string
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportTask"
+        completed:
+          type: integer
+        inProgress:
+          type: integer
+        overdue:
+          type: integer
+
+    YearlyReport:
+      type: object
+      required: [year, months]
+      properties:
+        year:
+          type: integer
+        months:
+          type: array
+          items:
+            $ref: "#/components/schemas/MonthReport"
+
+    AvailablePeriods:
+      type: object
+      required: [years, months]
+      properties:
+        years:
+          type: array
+          items:
+            type: integer
+        months:
+          type: array
+          items:
+            type: object
+            required: [year, month, label]
+            properties:
+              year:
+                type: integer
+              month:
+                type: integer
+              label:
+                type: string
