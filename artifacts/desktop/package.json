@@ -1,0 +1,23 @@
+{
+  "name": "@workspace/desktop",
+  "version": "1.0.0",
+  "description": "Планировщик задач — десктопное приложение",
+  "author": "Planner",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "dist:win": "node build.mjs && electron-builder --win zip",
+    "dist:linux": "node build.mjs && electron-builder --linux AppImage"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.0",
+    "@types/node": "catalog:",
+    "electron": "^32.0.0",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.27.3",
+    "express": "^5.0.0",
+    "typescript": "~5.9.3",
+    "zod": "catalog:"
+  }
+}

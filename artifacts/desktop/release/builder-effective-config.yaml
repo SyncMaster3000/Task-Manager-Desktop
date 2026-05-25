@@ -1,0 +1,24 @@
+directories:
+  output: release
+  buildResources: build
+appId: ru.planner.desktop
+productName: Планировщик
+copyright: '2026'
+files:
+  - filter:
+      - dist/**
+extraResources:
+  - from: resources/frontend
+    to: frontend
+asar: false
+win:
+  target:
+    - target: zip
+      arch:
+        - x64
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+electronVersion: 32.3.3

@@ -1,0 +1,8 @@
+{
+  "name": "@workspace/desktop",
+  "version": "1.0.0",
+  "description": "Планировщик задач — десктопное приложение",
+  "author": "Planner",
+  "private": true,
+  "main": "dist/main.js"
+}

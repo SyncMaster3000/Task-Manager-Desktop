@@ -1,0 +1,2 @@
+artifacts/desktop/release/win-unpacked/Планировщик.exe filter=lfs diff=lfs merge=lfs -text
+artifacts/desktop/release/Планировщик-win-x64.zip filter=lfs diff=lfs merge=lfs -text
