@@ -7,8 +7,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useGetAvailablePeriods, useGetMonthlyReport, useGetYearlyReport, getGetMonthlyReportQueryKey, getGetYearlyReportQueryKey } from "@workspace/api-client-react";
 import { format, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
-import * as XLSX from "xlsx";
-import { Document, Packer, Paragraph, Table as DocxTable, TableRow as DocxTableRow, TableCell as DocxTableCell, WidthType, BorderStyle, HeadingLevel } from "docx";
+import ExcelJS from "exceljs";
+import { Document, Packer, Paragraph, TextRun, Table as DocxTable, TableRow as DocxTableRow, TableCell as DocxTableCell, WidthType, BorderStyle, HeadingLevel, AlignmentType, ShadingType } from "docx";
 import { saveAs } from "file-saver";
 import { Printer, Download, FileText } from "lucide-react";
 
@@ -59,99 +59,180 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
     return null;
   })();
 
-  // ── Excel export ─────────────────────────────────────────────────────────────
-  const handleExportExcel = () => {
+  // ── Excel export (ExcelJS with styling) ─────────────────────────────────────
+  const handleExportExcel = async () => {
     if (!summaryStats) return;
-    const workbook = XLSX.utils.book_new();
+    const wb = new ExcelJS.Workbook();
+    wb.creator = "Планировщик"; wb.created = new Date();
+
+    const COLUMNS = [
+      { header: "№", key: "n", width: 6 },
+      { header: "Задача", key: "name", width: 38 },
+      { header: "Описание", key: "desc", width: 38 },
+      { header: "Исполнитель", key: "assignee", width: 22 },
+      { header: "Срок", key: "due", width: 14 },
+      { header: "Статус", key: "status", width: 14 },
+      { header: "Информация о выполнении", key: "note", width: 38 },
+    ];
+    const BORDER = { style: "thin" as const, color: { argb: "FF808080" } };
+    const ALL_BORDERS = { top: BORDER, left: BORDER, right: BORDER, bottom: BORDER };
+
+    const styleHeader = (row: ExcelJS.Row) => {
+      row.height = 22;
+      row.eachCell((cell) => {
+        cell.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 11 };
+        cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF2563EB" } };
+        cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
+        cell.border = ALL_BORDERS;
+      });
+    };
+    const styleDataRow = (row: ExcelJS.Row, zebra: boolean) => {
+      row.eachCell((cell, col) => {
+        cell.alignment = { vertical: "middle", horizontal: col === 1 || col === 5 || col === 6 ? "center" : "left", wrapText: true };
+        cell.border = ALL_BORDERS;
+        if (zebra) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF3F4F6" } };
+      });
+    };
+    const styleStatus = (cell: ExcelJS.Cell, completed: boolean) => {
+      cell.font = { bold: true, color: { argb: completed ? "FF15803D" : "FFB45309" } };
+    };
+
+    const addTitleBlock = (ws: ExcelJS.Worksheet, title: string, stats: { completed: number; active: number; overdue: number }) => {
+      ws.mergeCells(1, 1, 1, COLUMNS.length);
+      const titleCell = ws.getCell(1, 1);
+      titleCell.value = title;
+      titleCell.font = { bold: true, size: 16, color: { argb: "FF1E293B" } };
+      titleCell.alignment = { horizontal: "center", vertical: "middle" };
+      ws.getRow(1).height = 28;
+
+      ws.mergeCells(2, 1, 2, COLUMNS.length);
+      const sub = ws.getCell(2, 1);
+      sub.value = `Выполнено: ${stats.completed}    В работе: ${stats.active}    Просрочено: ${stats.overdue}`;
+      sub.font = { size: 11, color: { argb: "FF475569" } };
+      sub.alignment = { horizontal: "center", vertical: "middle" };
+      ws.getRow(2).height = 18;
+    };
+
+    const addTaskTable = (ws: ExcelJS.Worksheet, tasks: Array<{ name: string; description?: string | null; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null }>, startRow: number) => {
+      const headerRow = ws.getRow(startRow);
+      COLUMNS.forEach((c, i) => { headerRow.getCell(i + 1).value = c.header; });
+      styleHeader(headerRow);
+      tasks.forEach((t, i) => {
+        const r = ws.getRow(startRow + 1 + i);
+        r.getCell(1).value = i + 1;
+        r.getCell(2).value = t.name;
+        r.getCell(3).value = t.description || "";
+        r.getCell(4).value = t.assignee;
+        r.getCell(5).value = format(parseISO(t.dueDate), "dd.MM.yyyy");
+        r.getCell(6).value = t.completed ? "Выполнено" : "В работе";
+        r.getCell(7).value = t.completionNote || "";
+        styleDataRow(r, i % 2 === 1);
+        styleStatus(r.getCell(6), t.completed);
+      });
+      return startRow + 1 + tasks.length;
+    };
 
     if (reportType === "monthly" && monthlyReport) {
-      const data = monthlyReport.tasks.map((t, i) => ({
-        "№": i + 1, "Задача": t.name, "Описание": t.description || "", "Исполнитель": t.assignee,
-        "Срок": format(parseISO(t.dueDate), "dd.MM.yyyy"), "Статус": t.completed ? "Выполнено" : "В работе", "Информация о выполнении": t.completionNote || "",
-      }));
-      const ws = XLSX.utils.json_to_sheet(data);
-      ws["!cols"] = [{ wch: 5 }, { wch: 40 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 40 }];
-      XLSX.utils.book_append_sheet(workbook, ws, "Отчёт");
+      const ws = wb.addWorksheet("Отчёт", { views: [{ state: "frozen", ySplit: 4 }] });
+      ws.columns = COLUMNS.map((c) => ({ width: c.width }));
+      addTitleBlock(ws, summaryStats.title, summaryStats);
+      ws.getRow(3).height = 8;
+      addTaskTable(ws, monthlyReport.tasks, 4);
     } else if (reportType === "yearly" && yearlyReport) {
-      // All months on one sheet with month header rows
-      const rows: Record<string, string | number>[] = [];
-      yearlyReport.months.forEach(m => {
-        if (m.tasks.length === 0) return;
-        rows.push({ "№": "", "Задача": `── ${m.monthName} ${m.year} (${m.tasks.length} задач) ──`, "Описание": "", "Исполнитель": "", "Срок": "", "Статус": "", "Информация о выполнении": "" });
-        m.tasks.forEach((t, i) => {
-          rows.push({ "№": i + 1, "Задача": t.name, "Описание": t.description || "", "Исполнитель": t.assignee, "Срок": format(parseISO(t.dueDate), "dd.MM.yyyy"), "Статус": t.completed ? "Выполнено" : "В работе", "Информация о выполнении": t.completionNote || "" });
-        });
-        rows.push({ "№": "", "Задача": `Выполнено: ${m.completed} | В работе: ${m.inProgress} | Просрочено: ${m.overdue}`, "Описание": "", "Исполнитель": "", "Срок": "", "Статус": "", "Информация о выполнении": "" });
-        rows.push({ "№": "", "Задача": "", "Описание": "", "Исполнитель": "", "Срок": "", "Статус": "", "Информация о выполнении": "" });
-      });
-      const ws = XLSX.utils.json_to_sheet(rows);
-      ws["!cols"] = [{ wch: 5 }, { wch: 40 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 40 }];
-      XLSX.utils.book_append_sheet(workbook, ws, "Годовой отчёт");
+      // Summary sheet
+      const ws = wb.addWorksheet("Годовой отчёт");
+      ws.columns = COLUMNS.map((c) => ({ width: c.width }));
+      addTitleBlock(ws, summaryStats.title, summaryStats);
+      let cursor = 4;
+      for (const m of yearlyReport.months) {
+        if (m.tasks.length === 0) continue;
+        ws.mergeCells(cursor, 1, cursor, COLUMNS.length);
+        const hdr = ws.getCell(cursor, 1);
+        hdr.value = `${m.monthName} ${m.year}  ·  Задач: ${m.tasks.length}  ·  Выполнено: ${m.completed}  ·  В работе: ${m.inProgress}${m.overdue > 0 ? `  ·  Просрочено: ${m.overdue}` : ""}`;
+        hdr.font = { bold: true, size: 12, color: { argb: "FFFFFFFF" } };
+        hdr.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E40AF" } };
+        hdr.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+        ws.getRow(cursor).height = 22;
+        cursor++;
+        cursor = addTaskTable(ws, m.tasks, cursor);
+        cursor++;
+      }
 
-      // Also one sheet per month
-      yearlyReport.months.forEach(m => {
-        if (m.tasks.length === 0) return;
-        const data = m.tasks.map((t, i) => ({ "№": i + 1, "Задача": t.name, "Описание": t.description || "", "Исполнитель": t.assignee, "Срок": format(parseISO(t.dueDate), "dd.MM.yyyy"), "Статус": t.completed ? "Выполнено" : "В работе", "Информация о выполнении": t.completionNote || "" }));
-        const ws2 = XLSX.utils.json_to_sheet(data);
-        ws2["!cols"] = [{ wch: 5 }, { wch: 40 }, { wch: 40 }, { wch: 20 }, { wch: 15 }, { wch: 15 }, { wch: 40 }];
-        XLSX.utils.book_append_sheet(workbook, ws2, m.monthName.substring(0, 31));
-      });
+      // Per-month sheets
+      for (const m of yearlyReport.months) {
+        if (m.tasks.length === 0) continue;
+        const sheetName = `${m.monthName} ${m.year}`.substring(0, 31);
+        const ws2 = wb.addWorksheet(sheetName, { views: [{ state: "frozen", ySplit: 4 }] });
+        ws2.columns = COLUMNS.map((c) => ({ width: c.width }));
+        addTitleBlock(ws2, `${m.monthName} ${m.year}`, { completed: m.completed, active: m.inProgress, overdue: m.overdue });
+        ws2.getRow(3).height = 8;
+        addTaskTable(ws2, m.tasks, 4);
+      }
     }
-    XLSX.writeFile(workbook, `${summaryStats.title}.xlsx`);
+
+    const buf = await wb.xlsx.writeBuffer();
+    saveAs(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `${summaryStats.title}.xlsx`);
   };
 
   // ── Word export ──────────────────────────────────────────────────────────────
   const handleExportWord = async () => {
     if (!summaryStats) return;
-    const createBorder = () => ({ style: BorderStyle.SINGLE, size: 1, color: "000000" });
-    const borders = { top: createBorder(), bottom: createBorder(), left: createBorder(), right: createBorder() };
+    const B = () => ({ style: BorderStyle.SINGLE, size: 4, color: "808080" });
+    const borders = { top: B(), bottom: B(), left: B(), right: B() };
+    const HEADER_LABELS = ["№", "Задача", "Исполнитель", "Срок", "Статус", "Информация о выполнении"];
+    const HEADER_WIDTHS = [600, 2800, 1800, 1400, 1400, 2800];
 
-    const makeTable = (rows: Array<string[]>) => new DocxTable({
+    const headerCell = (text: string, w: number) => new DocxTableCell({
+      width: { size: w, type: WidthType.DXA },
+      shading: { type: ShadingType.CLEAR, color: "auto", fill: "2563EB" },
+      borders,
+      children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text, bold: true, color: "FFFFFF" })] })],
+    });
+    const dataCell = (text: string, w: number, opts: { center?: boolean; bold?: boolean; color?: string } = {}) => new DocxTableCell({
+      width: { size: w, type: WidthType.DXA },
+      borders,
+      children: [new Paragraph({
+        alignment: opts.center ? AlignmentType.CENTER : AlignmentType.LEFT,
+        children: [new TextRun({ text, bold: opts.bold, color: opts.color })],
+      })],
+    });
+
+    const makeTable = (tasks: Array<{ name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null }>) => new DocxTable({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        new DocxTableRow({
-          children: ["№", "Задача", "Исполнитель", "Срок", "Статус", "Информация о выполнении"].map(text =>
-            new DocxTableCell({ children: [new Paragraph({ children: [{ text, bold: true } as any] })], borders })
-          )
-        }),
-        ...rows.map(row => new DocxTableRow({
-          children: row.map(text => new DocxTableCell({ children: [new Paragraph({ text })], borders }))
-        }))
-      ]
+        new DocxTableRow({ tableHeader: true, children: HEADER_LABELS.map((t, i) => headerCell(t, HEADER_WIDTHS[i])) }),
+        ...tasks.map((t, i) => new DocxTableRow({ children: [
+          dataCell(String(i + 1), HEADER_WIDTHS[0], { center: true }),
+          dataCell(t.name, HEADER_WIDTHS[1]),
+          dataCell(t.assignee, HEADER_WIDTHS[2]),
+          dataCell(format(parseISO(t.dueDate), "dd.MM.yyyy"), HEADER_WIDTHS[3], { center: true }),
+          dataCell(t.completed ? "Выполнено" : "В работе", HEADER_WIDTHS[4], { center: true, bold: true, color: t.completed ? "15803D" : "B45309" }),
+          dataCell(t.completionNote || "", HEADER_WIDTHS[5]),
+        ] })),
+      ],
     });
 
     const children: (Paragraph | DocxTable)[] = [
-      new Paragraph({ text: summaryStats.title, heading: HeadingLevel.HEADING_1 }),
-      new Paragraph({ text: "" }),
-      new Paragraph({ text: `Выполнено: ${summaryStats.completed} | В работе: ${summaryStats.active} | Просрочено: ${summaryStats.overdue}` }),
-      new Paragraph({ text: "" }),
+      new Paragraph({ alignment: AlignmentType.CENTER, heading: HeadingLevel.HEADING_1, children: [new TextRun({ text: summaryStats.title, bold: true })] }),
+      new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: `Выполнено: ${summaryStats.completed}    В работе: ${summaryStats.active}    Просрочено: ${summaryStats.overdue}`, color: "475569" })] }),
+      new Paragraph({ children: [new TextRun({ text: "" })] }),
     ];
 
     if (reportType === "monthly" && monthlyReport) {
-      const rows = monthlyReport.tasks.map((t, i) => [
-        (i + 1).toString(), t.name, t.assignee, format(parseISO(t.dueDate), "dd.MM.yyyy"),
-        t.completed ? "Выполнено" : "В работе", t.completionNote || "",
-      ]);
-      children.push(makeTable(rows));
+      children.push(makeTable(monthlyReport.tasks));
     } else if (reportType === "yearly" && yearlyReport) {
       for (const m of yearlyReport.months) {
         if (m.tasks.length === 0) continue;
-        children.push(new Paragraph({ text: `${m.monthName} ${m.year}`, heading: HeadingLevel.HEADING_2 }));
-        children.push(new Paragraph({ text: `Задач: ${m.tasks.length} | Выполнено: ${m.completed} | В работе: ${m.inProgress} | Просрочено: ${m.overdue}` }));
-        children.push(new Paragraph({ text: "" }));
-        const rows = m.tasks.map((t, i) => [
-          (i + 1).toString(), t.name, t.assignee, format(parseISO(t.dueDate), "dd.MM.yyyy"),
-          t.completed ? "Выполнено" : "В работе", t.completionNote || "",
-        ]);
-        children.push(makeTable(rows));
-        children.push(new Paragraph({ text: "" }));
+        children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: `${m.monthName} ${m.year}`, bold: true, color: "1E40AF" })] }));
+        children.push(new Paragraph({ children: [new TextRun({ text: `Задач: ${m.tasks.length}  ·  Выполнено: ${m.completed}  ·  В работе: ${m.inProgress}${m.overdue > 0 ? `  ·  Просрочено: ${m.overdue}` : ""}`, color: "475569", italics: true })] }));
+        children.push(new Paragraph({ children: [new TextRun({ text: "" })] }));
+        children.push(makeTable(m.tasks));
+        children.push(new Paragraph({ children: [new TextRun({ text: "" })] }));
       }
     }
 
-    children.push(new Paragraph({ text: "" }));
-    children.push(new Paragraph({ text: "Дата: _____________________" }));
-    children.push(new Paragraph({ text: "" }));
-    children.push(new Paragraph({ text: "Подпись: __________________ Ф.И.О. ___________________" }));
+    children.push(new Paragraph({ children: [new TextRun({ text: "" })] }));
+    children.push(new Paragraph({ children: [new TextRun({ text: `Дата: ${format(new Date(), "dd.MM.yyyy")}                    Подпись: ____________________    Ф.И.О.: ____________________` })] }));
 
     const doc = new Document({ sections: [{ properties: {}, children }] });
     const blob = await Packer.toBlob(doc);
