@@ -21,7 +21,7 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
   const [reportType, setReportType] = useState<"monthly" | "yearly">("monthly");
   const [selectedPeriod, setSelectedPeriod] = useState<string>("");
   
-  const { data: periods } = useGetAvailablePeriods({ query: { enabled: isOpen } });
+  const { data: periods } = useGetAvailablePeriods({ query: { enabled: isOpen, queryKey: ["getAvailablePeriods"] } });
   
   // Parse selected period
   const [yearStr, monthStr] = selectedPeriod.split("-");
@@ -134,7 +134,7 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
         new DocxTableRow({
           children: ["№", "Задача", "Исполнитель", "Срок", "Статус", "Информация о выполнении"].map(text => 
             new DocxTableCell({
-              children: [new Paragraph({ text, bold: true })],
+              children: [new Paragraph({ children: [{ text, bold: true } as any] })],
               borders
             })
           )

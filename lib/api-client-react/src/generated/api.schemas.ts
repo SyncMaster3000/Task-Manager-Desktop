@@ -16,6 +16,10 @@ export interface Task {
   description?: string | null;
   assignee: string;
   dueDate: string;
+  /** @nullable */
+  startTime?: string | null;
+  /** @nullable */
+  endTime?: string | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;
@@ -31,6 +35,8 @@ export interface TaskInput {
   /** @minLength 1 */
   assignee: string;
   dueDate: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface TaskUpdate {
@@ -40,6 +46,8 @@ export interface TaskUpdate {
   /** @minLength 1 */
   assignee?: string;
   dueDate?: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 export interface CompletionNote {

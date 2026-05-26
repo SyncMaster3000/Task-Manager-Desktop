@@ -24,6 +24,8 @@ const formSchema = z.object({
   dueDate: z.date({
     required_error: "Срок обязателен",
   }),
+  startTime: z.string().optional(),
+  endTime: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -46,6 +48,8 @@ export default function TaskFormModal({ isOpen, onClose, task }: TaskFormModalPr
       description: "",
       assignee: "",
       dueDate: addDays(new Date(), 1),
+      startTime: "",
+      endTime: "",
     },
   });
 
@@ -56,6 +60,8 @@ export default function TaskFormModal({ isOpen, onClose, task }: TaskFormModalPr
         description: task.description || "",
         assignee: task.assignee,
         dueDate: new Date(task.dueDate),
+        startTime: task.startTime || "",
+        endTime: task.endTime || "",
       });
     } else {
       form.reset({
@@ -63,6 +69,8 @@ export default function TaskFormModal({ isOpen, onClose, task }: TaskFormModalPr
         description: "",
         assignee: "",
         dueDate: addDays(new Date(), 1),
+        startTime: "",
+        endTime: "",
       });
     }
   }, [task, isOpen, form]);
@@ -72,8 +80,12 @@ export default function TaskFormModal({ isOpen, onClose, task }: TaskFormModalPr
 
   const onSubmit = (values: FormValues) => {
     const formattedData = {
-      ...values,
+      name: values.name,
+      description: values.description,
+      assignee: values.assignee,
       dueDate: format(values.dueDate, "yyyy-MM-dd"),
+      startTime: values.startTime || undefined,
+      endTime: values.endTime || undefined,
     };
 
     if (isEditing) {
@@ -184,6 +196,36 @@ export default function TaskFormModal({ isOpen, onClose, task }: TaskFormModalPr
                         />
                       </PopoverContent>
                     </Popover>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+
+            {/* Time range */}
+            <div className="grid grid-cols-2 gap-4">
+              <FormField
+                control={form.control}
+                name="startTime"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Начало (необяз.)</FormLabel>
+                    <FormControl>
+                      <Input type="time" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="endTime"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Конец (необяз.)</FormLabel>
+                    <FormControl>
+                      <Input type="time" {...field} />
+                    </FormControl>
                     <FormMessage />
                   </FormItem>
                 )}

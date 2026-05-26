@@ -13,6 +13,10 @@ export interface Task {
   description?: string | null;
   assignee: string;
   dueDate: Date;
+  /** @nullable */
+  startTime?: string | null;
+  /** @nullable */
+  endTime?: string | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;

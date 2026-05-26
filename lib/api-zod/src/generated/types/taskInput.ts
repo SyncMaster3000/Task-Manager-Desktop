@@ -13,4 +13,6 @@ export interface TaskInput {
   /** @minLength 1 */
   assignee: string;
   dueDate: Date;
+  startTime?: string;
+  endTime?: string;
 }

@@ -8,6 +8,8 @@ export const tasksTable = pgTable("tasks", {
   description: text("description"),
   assignee: text("assignee").notNull(),
   dueDate: date("due_date").notNull(),
+  startTime: text("start_time"),
+  endTime: text("end_time"),
   completed: boolean("completed").notNull().default(false),
   completionNote: text("completion_note"),
   completedAt: timestamp("completed_at"),

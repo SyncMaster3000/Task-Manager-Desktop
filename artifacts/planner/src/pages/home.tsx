@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, Task } from "@workspace/api-client-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus } from "lucide-react";
+import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -15,10 +15,15 @@ import TaskFormModal from "@/components/tasks/task-form-modal";
 import TaskCompleteModal from "@/components/tasks/task-complete-modal";
 import ImportModal from "@/components/tasks/import-modal";
 import ReportsModal from "@/components/reports/reports-modal";
+import WeeklyCalendar from "@/components/calendar/weekly-calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
+type MainTab = "list" | "calendar";
+type ListTab = "all" | "active" | "completed";
+
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"all" | "active" | "completed">("active");
+  const [mainTab, setMainTab] = useState<MainTab>("list");
+  const [activeTab, setActiveTab] = useState<ListTab>("active");
   const { theme, toggleTheme } = useTheme();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -39,11 +44,16 @@ export default function Home() {
     { query: { queryKey: getListTasksQueryKey({ status: activeTab }) } }
   );
 
+  // Always fetch active tasks for calendar view
+  const { data: activeTasks } = useListTasks(
+    { status: "active" },
+    { query: { queryKey: getListTasksQueryKey({ status: "active" }) } }
+  );
+
   const deleteTask = useDeleteTask();
   const reopenTask = useReopenTask();
   
   useEffect(() => {
-    // Simulated backup check
     const lastBackup = localStorage.getItem("lastBackup");
     if (!lastBackup || (Date.now() - new Date(lastBackup).getTime()) > 7 * 24 * 60 * 60 * 1000) {
       toast({
@@ -153,12 +163,10 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="flex-1 container mx-auto px-4 py-8 max-w-6xl">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-          <Card 
-            className={`cursor-pointer transition-all ${activeTab === 'all' ? 'border-primary ring-1 ring-primary/20' : 'hover:border-primary/50'}`} 
-            onClick={() => setActiveTab("all")}
-          >
+      <main className="flex-1 container mx-auto px-4 py-6 max-w-6xl flex flex-col">
+        {/* Stats cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+          <Card className="cursor-pointer transition-all hover:border-primary/50">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                 <ListTodo className="w-4 h-4" /> Всего задач
@@ -168,10 +176,7 @@ export default function Home() {
               <div className="text-3xl font-bold">{stats?.total || 0}</div>
             </CardContent>
           </Card>
-          <Card 
-            className={`cursor-pointer transition-all border-l-4 border-l-blue-500 ${activeTab === 'active' ? 'ring-1 ring-blue-500/20 shadow-md' : 'hover:shadow-sm'}`} 
-            onClick={() => setActiveTab("active")}
-          >
+          <Card className="cursor-pointer transition-all border-l-4 border-l-blue-500 hover:shadow-sm">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                 <Clock className="w-4 h-4" /> В работе
@@ -181,10 +186,7 @@ export default function Home() {
               <div className="text-3xl font-bold">{stats?.active || 0}</div>
             </CardContent>
           </Card>
-          <Card 
-            className={`cursor-pointer transition-all border-l-4 border-l-green-500 ${activeTab === 'completed' ? 'ring-1 ring-green-500/20 shadow-md' : 'hover:shadow-sm'}`} 
-            onClick={() => setActiveTab("completed")}
-          >
+          <Card className="cursor-pointer transition-all border-l-4 border-l-green-500 hover:shadow-sm">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4" /> Выполнено
@@ -196,28 +198,54 @@ export default function Home() {
           </Card>
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full md:w-auto">
-            <TabsList className="grid w-full grid-cols-3 md:w-auto">
-              <TabsTrigger value="all">Все задачи</TabsTrigger>
-              <TabsTrigger value="active">В работе</TabsTrigger>
-              <TabsTrigger value="completed">Выполненные</TabsTrigger>
+        {/* Main tabs: List / Calendar */}
+        <Tabs value={mainTab} onValueChange={(v) => setMainTab(v as MainTab)} className="flex-1 flex flex-col">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
+            <TabsList className="w-auto">
+              <TabsTrigger value="list" className="flex items-center gap-2">
+                <ListTodo className="w-4 h-4" /> Список
+              </TabsTrigger>
+              <TabsTrigger value="calendar" className="flex items-center gap-2">
+                <CalendarDays className="w-4 h-4" /> Календарь
+              </TabsTrigger>
             </TabsList>
-          </Tabs>
-          <Button onClick={() => { setSelectedTask(null); setIsFormOpen(true); }} className="w-full md:w-auto shadow-sm">
-            <Plus className="w-4 h-4 mr-2" /> Новая задача
-          </Button>
-        </div>
 
-        <TaskTable 
-          tasks={tasks || []} 
-          status={activeTab} 
-          isLoading={isLoading}
-          onEdit={handleEdit}
-          onComplete={handleComplete}
-          onDelete={setTaskToDelete}
-          onReopen={handleReopen}
-        />
+            <Button onClick={() => { setSelectedTask(null); setIsFormOpen(true); }} className="w-full md:w-auto shadow-sm">
+              <Plus className="w-4 h-4 mr-2" /> Новая задача
+            </Button>
+          </div>
+
+          {/* List tab */}
+          <TabsContent value="list" className="flex-1 mt-0">
+            <div className="flex mb-4">
+              <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as ListTab)}>
+                <TabsList className="grid grid-cols-3 w-auto">
+                  <TabsTrigger value="all">Все задачи</TabsTrigger>
+                  <TabsTrigger value="active">В работе</TabsTrigger>
+                  <TabsTrigger value="completed">Выполненные</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </div>
+
+            <TaskTable 
+              tasks={tasks || []} 
+              status={activeTab} 
+              isLoading={isLoading}
+              onEdit={handleEdit}
+              onComplete={handleComplete}
+              onDelete={setTaskToDelete}
+              onReopen={handleReopen}
+            />
+          </TabsContent>
+
+          {/* Calendar tab */}
+          <TabsContent value="calendar" className="flex-1 mt-0" style={{ minHeight: 600 }}>
+            <WeeklyCalendar
+              tasks={activeTasks || []}
+              onEdit={handleEdit}
+            />
+          </TabsContent>
+        </Tabs>
       </main>
 
       <TaskFormModal 
@@ -258,7 +286,6 @@ export default function Home() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
     </div>
   );
 }

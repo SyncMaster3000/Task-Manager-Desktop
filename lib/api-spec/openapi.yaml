@@ -283,6 +283,10 @@ components:
         dueDate:
           type: string
           format: date
+        startTime:
+          type: ["string", "null"]
+        endTime:
+          type: ["string", "null"]
         completed:
           type: boolean
         completionNote:
@@ -307,6 +311,10 @@ components:
         dueDate:
           type: string
           format: date
+        startTime:
+          type: string
+        endTime:
+          type: string
 
     TaskUpdate:
       type: object
@@ -322,6 +330,10 @@ components:
         dueDate:
           type: string
           format: date
+        startTime:
+          type: string
+        endTime:
+          type: string
 
     CompletionNote:
       type: object
