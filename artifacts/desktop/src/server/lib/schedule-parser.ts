@@ -1,6 +1,10 @@
 import mammoth from "mammoth";
 import * as cheerio from "cheerio";
-import { PDFParse } from "pdf-parse";
+// pdf-parse v1: import lib path directly to skip the index.js test-mode side effect.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const pdfParse = require("pdf-parse/lib/pdf-parse.js") as (
+  buffer: Buffer,
+) => Promise<{ text: string }>;
 
 export interface ParsedLesson {
   date: string;        // ISO yyyy-mm-dd
@@ -194,10 +198,7 @@ async function parseDocx(buffer: Buffer, teacher: string): Promise<ParseResult> 
 
 // ── PDF (best-effort, table structure lost) ────────────────────────────────
 async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
-  const parser = new PDFParse({ data: new Uint8Array(buffer) });
-  const result = await parser.getText();
-  await parser.destroy();
-  const text = result.text || "";
+  const { text } = await pdfParse(buffer);
   const lines = text.split(/\r?\n/).map((l) => normalizeWS(l)).filter(Boolean);
 
   // Source: first few lines until a date line appears
