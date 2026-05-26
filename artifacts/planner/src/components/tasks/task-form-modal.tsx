@@ -64,7 +64,8 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
   const [recordingState, setRecordingState] = useState<RecordingState>("idle");
   const [activeVoiceField, setActiveVoiceField] = useState<VoiceField | null>(null);
   const recognitionRef = useRef<ISpeechRecognition | null>(null);
-  const speechSupported = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+  const isElectron = typeof navigator !== "undefined" && /electron/i.test(navigator.userAgent);
+  const speechSupported = !isElectron && typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
