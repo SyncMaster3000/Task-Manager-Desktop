@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, useCreateTask, useListCategories, getListCategoriesQueryKey, Task } from "@workspace/api-client-react";
+import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, useListCategories, getListCategoriesQueryKey, Task } from "@workspace/api-client-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag } from "lucide-react";
@@ -57,7 +57,6 @@ export default function Home() {
 
   const deleteTask = useDeleteTask();
   const reopenTask = useReopenTask();
-  const createTask = useCreateTask();
   
   useEffect(() => {
     const lastBackup = localStorage.getItem("lastBackup");
@@ -131,30 +130,18 @@ export default function Home() {
   };
 
   const handleDuplicate = (task: Task) => {
-    createTask.mutate(
-      {
-        data: {
-          name: `${task.name} (копия)`,
-          description: task.description ?? undefined,
-          assignee: task.assignee,
-          dueDate: task.dueDate,
-          startTime: task.startTime ?? undefined,
-          endTime: task.endTime ?? undefined,
-          priority: task.priority ?? undefined,
-          categoryId: task.categoryId ?? undefined,
-        },
-      },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
-          queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() });
-          toast({ title: "Задача скопирована" });
-        },
-        onError: () => {
-          toast({ title: "Ошибка", description: "Не удалось скопировать задачу", variant: "destructive" });
-        },
-      }
-    );
+    setSelectedTask(null);
+    setFormPrefill({
+      name: `${task.name} (копия)`,
+      description: task.description ?? undefined,
+      assignee: task.assignee,
+      dueDate: new Date(task.dueDate),
+      startTime: task.startTime ?? undefined,
+      endTime: task.endTime ?? undefined,
+      priority: (task.priority as "low" | "medium" | "high") ?? undefined,
+      categoryId: task.categoryId ?? null,
+    });
+    setIsFormOpen(true);
   };
 
   const handleReopen = (task: Task) => {
@@ -299,6 +286,7 @@ export default function Home() {
         onClose={() => setIsFormOpen(false)} 
         task={selectedTask}
         prefill={formPrefill}
+        onDuplicate={handleDuplicate}
       />
 
       <CategoriesModal

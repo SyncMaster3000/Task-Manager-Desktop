@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Task, useCreateTask, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey, useListCategories, useCreateCategory, getListCategoriesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, addDays } from "date-fns";
-import { CalendarIcon, Mic, MicOff, Loader2 } from "lucide-react";
+import { CalendarIcon, Mic, MicOff, Loader2, Copy } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
@@ -55,12 +55,21 @@ type FormValues = z.infer<typeof formSchema>;
 type VoiceField = "name" | "description" | "assignee";
 type RecordingState = "idle" | "listening" | "processing";
 
-export interface TaskPrefill { dueDate?: Date; startTime?: string; endTime?: string; }
-interface Props { isOpen: boolean; onClose: () => void; task?: Task | null; prefill?: TaskPrefill | null; }
+export interface TaskPrefill {
+  name?: string;
+  description?: string;
+  assignee?: string;
+  dueDate?: Date;
+  startTime?: string;
+  endTime?: string;
+  priority?: "low" | "medium" | "high";
+  categoryId?: number | null;
+}
+interface Props { isOpen: boolean; onClose: () => void; task?: Task | null; prefill?: TaskPrefill | null; onDuplicate?: (task: Task) => void; }
 
 const NEW_CAT_PALETTE = ["#ef4444", "#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
 
-export default function TaskFormModal({ isOpen, onClose, task, prefill }: Props) {
+export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplicate }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const isEditing = !!task;
@@ -91,11 +100,14 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill }: Props)
       });
     } else {
       form.reset({
-        name: "", description: "", assignee: "",
+        name: prefill?.name ?? "",
+        description: prefill?.description ?? "",
+        assignee: prefill?.assignee ?? "",
         dueDate: prefill?.dueDate ?? addDays(new Date(), 1),
         startTime: prefill?.startTime ?? "",
         endTime: prefill?.endTime ?? "",
-        priority: "medium", categoryId: null,
+        priority: prefill?.priority ?? "medium",
+        categoryId: prefill?.categoryId ?? null,
       });
     }
     setShowNewCategory(false); setNewCategoryName("");
@@ -305,7 +317,12 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill }: Props)
               </FormItem>
             )} />
 
-            <DialogFooter className="pt-2">
+            <DialogFooter className="pt-2 gap-2 sm:gap-2">
+              {isEditing && onDuplicate && task && (
+                <Button type="button" variant="outline" onClick={() => { stopRecognition(); onDuplicate(task); }} className="mr-auto">
+                  <Copy className="w-4 h-4 mr-2" /> Дублировать
+                </Button>
+              )}
               <Button type="button" variant="outline" onClick={() => { stopRecognition(); onClose(); }}>Отмена</Button>
               <Button type="submit" disabled={createTask.isPending || updateTask.isPending}>{isEditing ? "Сохранить" : "Создать"}</Button>
             </DialogFooter>
