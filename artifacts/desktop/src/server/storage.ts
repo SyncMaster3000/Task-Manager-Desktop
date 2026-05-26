@@ -9,6 +9,7 @@ export interface Task {
   dueDate: string;
   startTime: string | null;
   endTime: string | null;
+  priority: "low" | "medium" | "high";
   completed: boolean;
   completionNote: string | null;
   completedAt: string | null;
@@ -60,6 +61,7 @@ export function createTask(input: {
   dueDate: string;
   startTime?: string | null;
   endTime?: string | null;
+  priority?: "low" | "medium" | "high";
 }): Task {
   const task: Task = {
     id: data.nextId++,
@@ -69,6 +71,7 @@ export function createTask(input: {
     dueDate: input.dueDate,
     startTime: input.startTime ?? null,
     endTime: input.endTime ?? null,
+    priority: input.priority ?? "medium",
     completed: false,
     completionNote: null,
     completedAt: null,
@@ -81,7 +84,7 @@ export function createTask(input: {
 
 export function updateTask(
   id: number,
-  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime">>
+  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime" | "priority">>
 ): Task | undefined {
   const task = data.tasks.find((t) => t.id === id);
   if (!task) return undefined;
@@ -91,6 +94,7 @@ export function updateTask(
   if (updates.dueDate !== undefined) task.dueDate = updates.dueDate;
   if (updates.startTime !== undefined) task.startTime = updates.startTime ?? null;
   if (updates.endTime !== undefined) task.endTime = updates.endTime ?? null;
+  if (updates.priority !== undefined) task.priority = updates.priority;
   save();
   return task;
 }
