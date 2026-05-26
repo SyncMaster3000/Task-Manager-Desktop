@@ -7,6 +7,8 @@ export interface Task {
   description: string | null;
   assignee: string;
   dueDate: string;
+  startTime: string | null;
+  endTime: string | null;
   completed: boolean;
   completionNote: string | null;
   completedAt: string | null;
@@ -56,6 +58,8 @@ export function createTask(input: {
   description?: string | null;
   assignee: string;
   dueDate: string;
+  startTime?: string | null;
+  endTime?: string | null;
 }): Task {
   const task: Task = {
     id: data.nextId++,
@@ -63,6 +67,8 @@ export function createTask(input: {
     description: input.description ?? null,
     assignee: input.assignee,
     dueDate: input.dueDate,
+    startTime: input.startTime ?? null,
+    endTime: input.endTime ?? null,
     completed: false,
     completionNote: null,
     completedAt: null,
@@ -75,7 +81,7 @@ export function createTask(input: {
 
 export function updateTask(
   id: number,
-  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate">>
+  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime">>
 ): Task | undefined {
   const task = data.tasks.find((t) => t.id === id);
   if (!task) return undefined;
@@ -83,6 +89,8 @@ export function updateTask(
   if (updates.description !== undefined) task.description = updates.description ?? null;
   if (updates.assignee !== undefined) task.assignee = updates.assignee;
   if (updates.dueDate !== undefined) task.dueDate = updates.dueDate;
+  if (updates.startTime !== undefined) task.startTime = updates.startTime ?? null;
+  if (updates.endTime !== undefined) task.endTime = updates.endTime ?? null;
   save();
   return task;
 }
