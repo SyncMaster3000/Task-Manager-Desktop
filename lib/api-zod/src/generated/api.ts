@@ -31,6 +31,7 @@ export const ListTasksResponseItem = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -52,7 +53,8 @@ export const CreateTaskBody = zod.object({
   "assignee": zod.string().min(1),
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().optional(),
-  "endTime": zod.string().optional()
+  "endTime": zod.string().optional(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional()
 })
 
 
@@ -71,6 +73,7 @@ export const GetTaskResponse = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -95,7 +98,8 @@ export const UpdateTaskBody = zod.object({
   "assignee": zod.string().min(1).optional(),
   "dueDate": zod.coerce.date().optional(),
   "startTime": zod.string().optional(),
-  "endTime": zod.string().optional()
+  "endTime": zod.string().optional(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional()
 })
 
 export const UpdateTaskResponse = zod.object({
@@ -106,6 +110,7 @@ export const UpdateTaskResponse = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -140,6 +145,7 @@ export const CompleteTaskResponse = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -162,6 +168,7 @@ export const ReopenTaskResponse = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -183,7 +190,8 @@ export const ImportTasksBody = zod.object({
   "assignee": zod.string().min(1),
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().optional(),
-  "endTime": zod.string().optional()
+  "endTime": zod.string().optional(),
+  "priority": zod.enum(['low', 'medium', 'high']).optional()
 }))
 })
 

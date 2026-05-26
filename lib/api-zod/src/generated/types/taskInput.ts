@@ -5,6 +5,7 @@
  * Task Planner API
  * OpenAPI spec version: 0.1.0
  */
+import type { TaskInputPriority } from './taskInputPriority';
 
 export interface TaskInput {
   /** @minLength 1 */
@@ -15,4 +16,5 @@ export interface TaskInput {
   dueDate: Date;
   startTime?: string;
   endTime?: string;
+  priority?: TaskInputPriority;
 }

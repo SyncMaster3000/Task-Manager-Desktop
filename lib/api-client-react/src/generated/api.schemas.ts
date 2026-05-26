@@ -9,6 +9,15 @@ export interface HealthStatus {
   status: string;
 }
 
+export type TaskPriority = typeof TaskPriority[keyof typeof TaskPriority];
+
+
+export const TaskPriority = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
+
 export interface Task {
   id: number;
   name: string;
@@ -20,6 +29,7 @@ export interface Task {
   startTime?: string | null;
   /** @nullable */
   endTime?: string | null;
+  priority?: TaskPriority;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;
@@ -27,6 +37,15 @@ export interface Task {
   completedAt?: string | null;
   createdAt: string;
 }
+
+export type TaskInputPriority = typeof TaskInputPriority[keyof typeof TaskInputPriority];
+
+
+export const TaskInputPriority = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
 
 export interface TaskInput {
   /** @minLength 1 */
@@ -37,7 +56,17 @@ export interface TaskInput {
   dueDate: string;
   startTime?: string;
   endTime?: string;
+  priority?: TaskInputPriority;
 }
+
+export type TaskUpdatePriority = typeof TaskUpdatePriority[keyof typeof TaskUpdatePriority];
+
+
+export const TaskUpdatePriority = {
+  low: 'low',
+  medium: 'medium',
+  high: 'high',
+} as const;
 
 export interface TaskUpdate {
   /** @minLength 1 */
@@ -48,6 +77,7 @@ export interface TaskUpdate {
   dueDate?: string;
   startTime?: string;
   endTime?: string;
+  priority?: TaskUpdatePriority;
 }
 
 export interface CompletionNote {

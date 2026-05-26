@@ -5,6 +5,7 @@
  * Task Planner API
  * OpenAPI spec version: 0.1.0
  */
+import type { TaskPriority } from './taskPriority';
 
 export interface Task {
   id: number;
@@ -17,6 +18,7 @@ export interface Task {
   startTime?: string | null;
   /** @nullable */
   endTime?: string | null;
+  priority?: TaskPriority;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;

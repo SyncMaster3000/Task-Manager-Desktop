@@ -287,6 +287,9 @@ components:
           type: ["string", "null"]
         endTime:
           type: ["string", "null"]
+        priority:
+          type: string
+          enum: [low, medium, high]
         completed:
           type: boolean
         completionNote:
@@ -315,6 +318,9 @@ components:
           type: string
         endTime:
           type: string
+        priority:
+          type: string
+          enum: [low, medium, high]
 
     TaskUpdate:
       type: object
@@ -334,6 +340,9 @@ components:
           type: string
         endTime:
           type: string
+        priority:
+          type: string
+          enum: [low, medium, high]
 
     CompletionNote:
       type: object

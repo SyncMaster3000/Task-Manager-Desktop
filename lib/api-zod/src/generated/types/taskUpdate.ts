@@ -5,6 +5,7 @@
  * Task Planner API
  * OpenAPI spec version: 0.1.0
  */
+import type { TaskUpdatePriority } from './taskUpdatePriority';
 
 export interface TaskUpdate {
   /** @minLength 1 */
@@ -15,4 +16,5 @@ export interface TaskUpdate {
   dueDate?: Date;
   startTime?: string;
   endTime?: string;
+  priority?: TaskUpdatePriority;
 }
