@@ -142,9 +142,12 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
       for (const lesson of picks) {
         const descParts: string[] = [];
         if (lesson.kind) descParts.push(lesson.kind);
-        if (lesson.groups) descParts.push(`Группы: ${lesson.groups}`);
+        if (lesson.groups) {
+          descParts.push(`Группы: ${lesson.groups}`);
+        } else if (result.source) {
+          descParts.push(result.source);
+        }
         if (lesson.location) descParts.push(lesson.location);
-        if (result.source) descParts.push(`Из расписания: ${result.source}`);
         await createTask.mutateAsync({
           data: {
             name: lesson.discipline,
