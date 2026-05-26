@@ -17,4 +17,6 @@ export interface TaskUpdate {
   startTime?: string;
   endTime?: string;
   priority?: TaskUpdatePriority;
+  /** @nullable */
+  categoryId?: number | null;
 }

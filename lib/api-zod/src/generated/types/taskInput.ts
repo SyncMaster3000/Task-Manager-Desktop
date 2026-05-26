@@ -17,4 +17,6 @@ export interface TaskInput {
   startTime?: string;
   endTime?: string;
   priority?: TaskInputPriority;
+  /** @nullable */
+  categoryId?: number | null;
 }

@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, Task } from "@workspace/api-client-react";
+import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, useListCategories, getListCategoriesQueryKey, Task } from "@workspace/api-client-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays } from "lucide-react";
+import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -11,10 +11,11 @@ import { ru } from "date-fns/locale";
 import { useQueryClient } from "@tanstack/react-query";
 
 import TaskTable from "@/components/tasks/task-table";
-import TaskFormModal from "@/components/tasks/task-form-modal";
+import TaskFormModal, { type TaskPrefill } from "@/components/tasks/task-form-modal";
 import TaskCompleteModal from "@/components/tasks/task-complete-modal";
 import ImportModal from "@/components/tasks/import-modal";
 import ReportsModal from "@/components/reports/reports-modal";
+import CategoriesModal from "@/components/categories/categories-modal";
 import WeeklyCalendar from "@/components/calendar/weekly-calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -33,10 +34,14 @@ export default function Home() {
   const [isCompleteOpen, setIsCompleteOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
   
   // Selected task state
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [taskToDelete, setTaskToDelete] = useState<Task | null>(null);
+  const [formPrefill, setFormPrefill] = useState<TaskPrefill | null>(null);
+
+  const { data: categories } = useListCategories({ query: { queryKey: getListCategoriesQueryKey() } });
 
   const { data: stats } = useGetStats();
   const { data: tasks, isLoading } = useListTasks(
@@ -96,6 +101,13 @@ export default function Home() {
 
   const handleEdit = (task: Task) => {
     setSelectedTask(task);
+    setFormPrefill(null);
+    setIsFormOpen(true);
+  };
+
+  const handleCreateFromCalendar = (date: Date, startTime?: string, endTime?: string) => {
+    setSelectedTask(null);
+    setFormPrefill({ dueDate: date, startTime, endTime });
     setIsFormOpen(true);
   };
 
@@ -151,6 +163,9 @@ export default function Home() {
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsImportOpen(true)}>
                 <Upload className="w-4 h-4 mr-2" /> Импорт
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setIsCategoriesOpen(true)}>
+                <Tag className="w-4 h-4 mr-2" /> Категории
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsReportsOpen(true)}>
                 <FileBarChart className="w-4 h-4 mr-2" /> Отчёты
@@ -210,7 +225,7 @@ export default function Home() {
               </TabsTrigger>
             </TabsList>
 
-            <Button onClick={() => { setSelectedTask(null); setIsFormOpen(true); }} className="w-full md:w-auto shadow-sm">
+            <Button onClick={() => { setSelectedTask(null); setFormPrefill(null); setIsFormOpen(true); }} className="w-full md:w-auto shadow-sm">
               <Plus className="w-4 h-4 mr-2" /> Новая задача
             </Button>
           </div>
@@ -242,7 +257,9 @@ export default function Home() {
           <TabsContent value="calendar" className="flex-1 mt-0" style={{ minHeight: 600 }}>
             <WeeklyCalendar
               tasks={activeTasks || []}
+              categories={categories || []}
               onEdit={handleEdit}
+              onCreate={handleCreateFromCalendar}
             />
           </TabsContent>
         </Tabs>
@@ -251,7 +268,13 @@ export default function Home() {
       <TaskFormModal 
         isOpen={isFormOpen} 
         onClose={() => setIsFormOpen(false)} 
-        task={selectedTask} 
+        task={selectedTask}
+        prefill={formPrefill}
+      />
+
+      <CategoriesModal
+        isOpen={isCategoriesOpen}
+        onClose={() => setIsCategoriesOpen(false)}
       />
       
       <TaskCompleteModal 

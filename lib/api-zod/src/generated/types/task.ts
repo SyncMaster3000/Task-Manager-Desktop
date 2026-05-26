@@ -19,6 +19,8 @@ export interface Task {
   /** @nullable */
   endTime?: string | null;
   priority?: TaskPriority;
+  /** @nullable */
+  categoryId?: number | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;

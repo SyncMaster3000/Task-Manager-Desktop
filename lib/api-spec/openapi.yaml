@@ -189,6 +189,76 @@ paths:
               schema:
                 $ref: "#/components/schemas/ImportResult"
 
+  /categories:
+    get:
+      operationId: listCategories
+      tags: [tasks]
+      summary: List categories
+      responses:
+        "200":
+          description: List
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Category"
+    post:
+      operationId: createCategory
+      tags: [tasks]
+      summary: Create a category
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+
+  /categories/{id}:
+    patch:
+      operationId: updateCategory
+      tags: [tasks]
+      summary: Update a category
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CategoryUpdate"
+      responses:
+        "200":
+          description: Updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Category"
+    delete:
+      operationId: deleteCategory
+      tags: [tasks]
+      summary: Delete a category
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+
   /reports/stats:
     get:
       operationId: getStats
@@ -290,6 +360,8 @@ components:
         priority:
           type: string
           enum: [low, medium, high]
+        categoryId:
+          type: ["integer", "null"]
         completed:
           type: boolean
         completionNote:
@@ -321,6 +393,8 @@ components:
         priority:
           type: string
           enum: [low, medium, high]
+        categoryId:
+          type: ["integer", "null"]
 
     TaskUpdate:
       type: object
@@ -343,6 +417,40 @@ components:
         priority:
           type: string
           enum: [low, medium, high]
+        categoryId:
+          type: ["integer", "null"]
+
+    Category:
+      type: object
+      required: [id, name, color, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        color:
+          type: string
+        createdAt:
+          type: string
+
+    CategoryInput:
+      type: object
+      required: [name, color]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        color:
+          type: string
+
+    CategoryUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        color:
+          type: string
 
     CompletionNote:
       type: object

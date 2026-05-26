@@ -8,6 +8,9 @@
 
 export * from './availablePeriods';
 export * from './availablePeriodsMonthsItem';
+export * from './category';
+export * from './categoryInput';
+export * from './categoryUpdate';
 export * from './completionNote';
 export * from './getMonthlyReportParams';
 export * from './getYearlyReportParams';

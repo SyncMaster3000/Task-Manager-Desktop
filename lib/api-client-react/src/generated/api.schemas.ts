@@ -30,6 +30,8 @@ export interface Task {
   /** @nullable */
   endTime?: string | null;
   priority?: TaskPriority;
+  /** @nullable */
+  categoryId?: number | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;
@@ -57,6 +59,8 @@ export interface TaskInput {
   startTime?: string;
   endTime?: string;
   priority?: TaskInputPriority;
+  /** @nullable */
+  categoryId?: number | null;
 }
 
 export type TaskUpdatePriority = typeof TaskUpdatePriority[keyof typeof TaskUpdatePriority];
@@ -78,6 +82,27 @@ export interface TaskUpdate {
   startTime?: string;
   endTime?: string;
   priority?: TaskUpdatePriority;
+  /** @nullable */
+  categoryId?: number | null;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+  createdAt: string;
+}
+
+export interface CategoryInput {
+  /** @minLength 1 */
+  name: string;
+  color: string;
+}
+
+export interface CategoryUpdate {
+  /** @minLength 1 */
+  name?: string;
+  color?: string;
 }
 
 export interface CompletionNote {

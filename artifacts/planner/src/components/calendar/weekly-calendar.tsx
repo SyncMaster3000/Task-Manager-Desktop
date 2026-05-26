@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback } from "react";
-import { Task, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
+import { Task, Category, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
 import {
   startOfWeek, endOfWeek, startOfMonth, endOfMonth,
   addDays, addWeeks, addMonths, addYears, subWeeks, subMonths, subYears,
@@ -45,11 +45,18 @@ export function getTaskColor(task: Task): string {
   }
 }
 
-interface CalendarProps { tasks: Task[]; onEdit: (task: Task) => void; }
+interface CalendarProps {
+  tasks: Task[];
+  categories?: Category[];
+  onEdit: (task: Task) => void;
+  onCreate?: (date: Date, startTime?: string, endTime?: string) => void;
+}
 interface SharedDragProps {
   draggingId: number | null;
   dragOverDay: string | null;
+  categoryMap: Map<number, Category>;
   onEdit: (task: Task) => void;
+  onCreate?: (date: Date, startTime?: string, endTime?: string) => void;
   onDragStart: (task: Task) => void;
   onDragEnd: () => void;
   onDragOver: (e: React.DragEvent<HTMLDivElement>, dayKey: string) => void;
@@ -59,7 +66,7 @@ interface SharedDragProps {
 }
 
 // ─── WEEK VIEW ───────────────────────────────────────────────────────────────
-function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, onEdit, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean; tasks: Task[] }) {
+function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean; tasks: Task[] }) {
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
   const allDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const weekDays = showWeekends ? allDays : allDays.slice(0, 5);
@@ -106,11 +113,21 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, o
             const isDragTarget = dragOverDay === dayKey;
             return (
               <div key={dayKey}
-                className={cn("relative border-r last:border-r-0 transition-colors", isToday(day) && "bg-primary/[0.02]", isDragTarget && "bg-primary/10 ring-2 ring-inset ring-primary/40")}
+                className={cn("relative border-r last:border-r-0 transition-colors cursor-pointer", isToday(day) && "bg-primary/[0.02]", isDragTarget && "bg-primary/10 ring-2 ring-inset ring-primary/40")}
                 style={{ height: TOTAL_HOURS * HOUR_HEIGHT }}
                 onDragOver={e => onDragOver(e, dayKey)}
                 onDragLeave={onDragLeave}
                 onDrop={e => onDrop(e, day)}
+                onClick={(e) => {
+                  if (!onCreate) return;
+                  if ((e.target as HTMLElement).closest("[data-task-chip]")) return;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const fraction = Math.max(0, Math.min(1, (e.clientY - rect.top) / (TOTAL_HOURS * HOUR_HEIGHT)));
+                  const rawMin = START_HOUR * 60 + fraction * TOTAL_HOURS * 60;
+                  const snapped = Math.round(rawMin / 15) * 15;
+                  const startMin = Math.max(START_HOUR * 60, Math.min(END_HOUR * 60 - 60, snapped));
+                  onCreate(day, minutesToTime(startMin), minutesToTime(startMin + 60));
+                }}
               >
                 {isDragTarget && draggingId !== null && (
                   <div className="absolute inset-0 flex items-center justify-center pointer-events-none z-20">
@@ -118,7 +135,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, o
                   </div>
                 )}
                 {allDayTasks.map((task, idx) => (
-                  <TaskChip key={task.id} task={task} style={{ top: 4 + idx * 26, height: 22, left: 4, right: 4, position: "absolute" }}
+                  <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{ top: 4 + idx * 26, height: 22, left: 4, right: 4, position: "absolute" }}
                     isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} compact />
                 ))}
                 {timedTasks.map(task => {
@@ -127,7 +144,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, o
                   const top = Math.max(0, ((sm - START_HOUR * 60) / (TOTAL_HOURS * 60))) * TOTAL_HOURS * HOUR_HEIGHT;
                   const height = Math.max(22, ((em - sm) / (TOTAL_HOURS * 60)) * TOTAL_HOURS * HOUR_HEIGHT);
                   return (
-                    <TaskChip key={task.id} task={task} style={{ top, height, left: 4, right: 4, position: "absolute" }}
+                    <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{ top, height, left: 4, right: 4, position: "absolute" }}
                       isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
                   );
                 })}
@@ -142,7 +159,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, o
 }
 
 // ─── MONTH VIEW ──────────────────────────────────────────────────────────────
-function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, onEdit, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean }) {
+function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean }) {
   const firstDay = startOfMonth(currentDate);
   // Mon-based offset: Mon=0 ... Sun=6
   const rawOffset = getDay(firstDay); // Sun=0
@@ -176,13 +193,18 @@ function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, onEdit,
           const isNow = isToday(day);
           return (
             <div key={dayKey}
-              className={cn("bg-card min-h-[100px] p-1.5 transition-colors", isNow && "bg-primary/5", isDragTarget && "bg-primary/10 ring-2 ring-inset ring-primary/40")}
+              className={cn("bg-card min-h-[100px] p-1.5 transition-colors cursor-pointer", isNow && "bg-primary/5", isDragTarget && "bg-primary/10 ring-2 ring-inset ring-primary/40")}
               onDragOver={e => onDragOver(e, dayKey)} onDragLeave={onDragLeave} onDrop={e => onDrop(e, day)}
+              onClick={(e) => {
+                if (!onCreate) return;
+                if ((e.target as HTMLElement).closest("[data-task-chip]")) return;
+                onCreate(day);
+              }}
             >
               <div className={cn("w-6 h-6 flex items-center justify-center rounded-full text-sm font-semibold mb-1", isNow ? "bg-primary text-primary-foreground" : "text-foreground")}>{format(day, "d")}</div>
               <div className="space-y-0.5">
                 {dayTasks.slice(0, 3).map(task => (
-                  <TaskChip key={task.id} task={task} style={{}} compact
+                  <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{}} compact
                     isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
                 ))}
                 {dayTasks.length > 3 && <div className="text-[10px] text-muted-foreground pl-1">+{dayTasks.length - 3} ещё</div>}
@@ -260,18 +282,26 @@ function YearView({ currentDate, tasks, onEdit, onMonthClick }: { currentDate: D
 }
 
 // ─── TASK CHIP ───────────────────────────────────────────────────────────────
-function TaskChip({ task, style, isDragging, compact, onClick, onDragStart, onDragEnd }: {
-  task: Task; style: React.CSSProperties; isDragging: boolean; compact?: boolean;
+function TaskChip({ task, category, style, isDragging, compact, onClick, onDragStart, onDragEnd }: {
+  task: Task; category?: Category; style: React.CSSProperties; isDragging: boolean; compact?: boolean;
   onClick: () => void; onDragStart: () => void; onDragEnd: () => void;
 }) {
   const height = typeof style.height === "number" ? style.height : 30;
   const isSmall = height < 36;
+  const useCategoryColor = !!category;
+  const chipStyle: React.CSSProperties = useCategoryColor
+    ? { ...style, backgroundColor: category!.color, borderColor: category!.color, color: "#fff" }
+    : style;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div draggable onDragStart={e => { e.dataTransfer.effectAllowed = "move"; onDragStart(); }} onDragEnd={onDragEnd} onClick={onClick}
-          className={cn("rounded px-1.5 py-0.5 text-left text-[11px] font-medium border cursor-grab active:cursor-grabbing select-none hover:opacity-90 transition-all overflow-hidden", getTaskColor(task), isDragging && "opacity-40 scale-95", compact ? "truncate" : "")}
-          style={style}
+        <div data-task-chip draggable
+          onDragStart={e => { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; onDragStart(); }}
+          onDragEnd={onDragEnd}
+          onClick={(e) => { e.stopPropagation(); onClick(); }}
+          className={cn("rounded px-1.5 py-0.5 text-left text-[11px] font-medium border cursor-grab active:cursor-grabbing select-none hover:opacity-90 transition-all overflow-hidden",
+            !useCategoryColor && getTaskColor(task), isDragging && "opacity-40 scale-95", compact ? "truncate" : "")}
+          style={chipStyle}
         >
           <p className="truncate leading-tight font-semibold">{task.name}</p>
           {!isSmall && task.startTime && task.endTime && <p className="text-[10px] opacity-80">{task.startTime}–{task.endTime}</p>}
@@ -281,6 +311,7 @@ function TaskChip({ task, style, isDragging, compact, onClick, onDragStart, onDr
       <TooltipContent side="right" className="max-w-[220px]">
         <p className="font-semibold">{task.name}</p>
         <p className="text-xs opacity-80">{task.assignee}</p>
+        {category && <p className="text-xs flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: category.color }} />{category.name}</p>}
         {task.startTime && <p className="text-xs">{task.startTime}–{task.endTime}</p>}
         {task.description && <p className="text-xs mt-1">{task.description}</p>}
         <p className="text-xs opacity-60 italic mt-1">Перетащите для переноса • Нажмите для редактирования</p>
@@ -306,7 +337,12 @@ function CurrentTimeLine() {
 }
 
 // ─── MAIN EXPORT ─────────────────────────────────────────────────────────────
-export default function WeeklyCalendar({ tasks, onEdit }: CalendarProps) {
+export default function WeeklyCalendar({ tasks, categories, onEdit, onCreate }: CalendarProps) {
+  const categoryMap = React.useMemo(() => {
+    const m = new Map<number, Category>();
+    (categories ?? []).forEach((c) => m.set(c.id, c));
+    return m;
+  }, [categories]);
   const [viewMode, setViewMode] = useState<ViewMode>("week");
   const [showWeekends, setShowWeekends] = useState(true);
   const [currentDate, setCurrentDate] = useState(new Date());
@@ -389,7 +425,7 @@ export default function WeeklyCalendar({ tasks, onEdit }: CalendarProps) {
   };
 
   const dragProps: SharedDragProps = {
-    draggingId, dragOverDay, onEdit,
+    draggingId, dragOverDay, categoryMap, onEdit, onCreate,
     onDragStart: handleDragStart, onDragEnd: handleDragEnd,
     onDragOver: handleDragOver, onDragLeave: () => setDragOverDay(null),
     onDrop: handleDrop, getTasksForDay,

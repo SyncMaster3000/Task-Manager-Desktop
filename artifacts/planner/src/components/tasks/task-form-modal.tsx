@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Task, useCreateTask, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
+import { Task, useCreateTask, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey, useListCategories, useCreateCategory, getListCategoriesQueryKey } from "@workspace/api-client-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, addDays } from "date-fns";
 import { CalendarIcon, Mic, MicOff, Loader2 } from "lucide-react";
@@ -49,14 +49,18 @@ const formSchema = z.object({
   startTime: z.string().optional(),
   endTime: z.string().optional(),
   priority: z.enum(["low", "medium", "high"]).default("medium"),
+  categoryId: z.number().nullable().optional(),
 });
 type FormValues = z.infer<typeof formSchema>;
 type VoiceField = "name" | "description" | "assignee";
 type RecordingState = "idle" | "listening" | "processing";
 
-interface Props { isOpen: boolean; onClose: () => void; task?: Task | null; }
+export interface TaskPrefill { dueDate?: Date; startTime?: string; endTime?: string; }
+interface Props { isOpen: boolean; onClose: () => void; task?: Task | null; prefill?: TaskPrefill | null; }
 
-export default function TaskFormModal({ isOpen, onClose, task }: Props) {
+const NEW_CAT_PALETTE = ["#ef4444", "#f59e0b", "#22c55e", "#06b6d4", "#3b82f6", "#8b5cf6", "#ec4899", "#64748b"];
+
+export default function TaskFormModal({ isOpen, onClose, task, prefill }: Props) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const isEditing = !!task;
@@ -67,9 +71,14 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
   const isElectron = typeof navigator !== "undefined" && /electron/i.test(navigator.userAgent);
   const speechSupported = !isElectron && typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 
+  const { data: categories } = useListCategories({ query: { enabled: isOpen, queryKey: getListCategoriesQueryKey() } });
+  const createCategory = useCreateCategory();
+  const [showNewCategory, setShowNewCategory] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
-    defaultValues: { name: "", description: "", assignee: "", dueDate: addDays(new Date(), 1), startTime: "", endTime: "", priority: "medium" },
+    defaultValues: { name: "", description: "", assignee: "", dueDate: addDays(new Date(), 1), startTime: "", endTime: "", priority: "medium", categoryId: null },
   });
 
   useEffect(() => {
@@ -78,11 +87,19 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
         name: task.name, description: task.description || "", assignee: task.assignee,
         dueDate: new Date(task.dueDate), startTime: task.startTime || "", endTime: task.endTime || "",
         priority: (task.priority as "low" | "medium" | "high") || "medium",
+        categoryId: task.categoryId ?? null,
       });
     } else {
-      form.reset({ name: "", description: "", assignee: "", dueDate: addDays(new Date(), 1), startTime: "", endTime: "", priority: "medium" });
+      form.reset({
+        name: "", description: "", assignee: "",
+        dueDate: prefill?.dueDate ?? addDays(new Date(), 1),
+        startTime: prefill?.startTime ?? "",
+        endTime: prefill?.endTime ?? "",
+        priority: "medium", categoryId: null,
+      });
     }
-  }, [task, isOpen, form]);
+    setShowNewCategory(false); setNewCategoryName("");
+  }, [task, isOpen, prefill, form]);
 
   useEffect(() => { if (!isOpen) stopRecognition(); }, [isOpen]);
 
@@ -123,6 +140,21 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
   const createTask = useCreateTask();
   const updateTask = useUpdateTask();
 
+  const handleAddCategory = () => {
+    const name = newCategoryName.trim();
+    if (!name) return;
+    const color = NEW_CAT_PALETTE[Math.floor(Math.random() * NEW_CAT_PALETTE.length)];
+    createCategory.mutate({ data: { name, color } }, {
+      onSuccess: (cat) => {
+        queryClient.invalidateQueries({ queryKey: getListCategoriesQueryKey() });
+        form.setValue("categoryId", cat.id, { shouldValidate: true });
+        setNewCategoryName(""); setShowNewCategory(false);
+        toast({ title: "Категория создана", description: name });
+      },
+      onError: () => toast({ title: "Не удалось создать категорию", variant: "destructive" }),
+    });
+  };
+
   const onSubmit = (values: FormValues) => {
     stopRecognition();
     const data = {
@@ -130,6 +162,7 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
       dueDate: format(values.dueDate, "yyyy-MM-dd"),
       startTime: values.startTime || undefined, endTime: values.endTime || undefined,
       priority: values.priority,
+      categoryId: values.categoryId ?? null,
     };
     if (isEditing) {
       updateTask.mutate({ id: task.id, data }, { onSuccess: () => { queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() }); queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() }); toast({ title: "Задача обновлена" }); onClose(); } });
@@ -235,6 +268,42 @@ export default function TaskFormModal({ isOpen, onClose, task }: Props) {
                 <FormItem><FormLabel>Конец</FormLabel><FormControl><Input type="time" {...field} /></FormControl><FormMessage /></FormItem>
               )} />
             </div>
+
+            {/* Category */}
+            <FormField control={form.control} name="categoryId" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Категория</FormLabel>
+                {showNewCategory ? (
+                  <div className="flex gap-2">
+                    <Input autoFocus placeholder="Название новой категории" value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddCategory(); } }} />
+                    <Button type="button" size="sm" onClick={handleAddCategory} disabled={createCategory.isPending}>Добавить</Button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => { setShowNewCategory(false); setNewCategoryName(""); }}>Отмена</Button>
+                  </div>
+                ) : (
+                  <div className="flex gap-2">
+                    <Select value={field.value == null ? "__none__" : String(field.value)}
+                      onValueChange={(v) => field.onChange(v === "__none__" ? null : parseInt(v))}>
+                      <FormControl><SelectTrigger className="flex-1"><SelectValue placeholder="Без категории" /></SelectTrigger></FormControl>
+                      <SelectContent>
+                        <SelectItem value="__none__"><span className="text-muted-foreground">Без категории</span></SelectItem>
+                        {categories?.map((c) => (
+                          <SelectItem key={c.id} value={String(c.id)}>
+                            <span className="flex items-center gap-2">
+                              <span className="w-3 h-3 rounded-full border" style={{ backgroundColor: c.color }} />
+                              {c.name}
+                            </span>
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setShowNewCategory(true)}>+ Новая</Button>
+                  </div>
+                )}
+                <FormMessage />
+              </FormItem>
+            )} />
 
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => { stopRecognition(); onClose(); }}>Отмена</Button>

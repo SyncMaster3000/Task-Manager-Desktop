@@ -11,6 +11,8 @@ const CreateTaskSchema = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().optional().nullable(),
   endTime: z.string().optional().nullable(),
+  priority: z.enum(["low", "medium", "high"]).optional(),
+  categoryId: z.number().int().nullable().optional(),
 });
 
 const UpdateTaskSchema = z.object({
@@ -20,6 +22,8 @@ const UpdateTaskSchema = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   startTime: z.string().optional().nullable(),
   endTime: z.string().optional().nullable(),
+  priority: z.enum(["low", "medium", "high"]).optional(),
+  categoryId: z.number().int().nullable().optional(),
 });
 
 const CompleteTaskSchema = z.object({

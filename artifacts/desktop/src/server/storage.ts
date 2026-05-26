@@ -10,18 +10,28 @@ export interface Task {
   startTime: string | null;
   endTime: string | null;
   priority: "low" | "medium" | "high";
+  categoryId: number | null;
   completed: boolean;
   completionNote: string | null;
   completedAt: string | null;
   createdAt: string;
 }
 
+export interface Category {
+  id: number;
+  name: string;
+  color: string;
+  createdAt: string;
+}
+
 interface StorageData {
   tasks: Task[];
   nextId: number;
+  categories?: Category[];
+  nextCategoryId?: number;
 }
 
-let data: StorageData = { tasks: [], nextId: 1 };
+let data: StorageData = { tasks: [], nextId: 1, categories: [], nextCategoryId: 1 };
 let dbPath: string;
 
 export function initStorage(dataDir: string): void {
@@ -33,8 +43,14 @@ export function initStorage(dataDir: string): void {
     try {
       data = JSON.parse(fs.readFileSync(dbPath, "utf-8")) as StorageData;
     } catch {
-      data = { tasks: [], nextId: 1 };
+      data = { tasks: [], nextId: 1, categories: [], nextCategoryId: 1 };
     }
+  }
+  if (!data.categories) data.categories = [];
+  if (!data.nextCategoryId) data.nextCategoryId = 1;
+  for (const t of data.tasks) {
+    if (t.categoryId === undefined) (t as Task).categoryId = null;
+    if (!t.priority) (t as Task).priority = "medium";
   }
 }
 
@@ -62,6 +78,7 @@ export function createTask(input: {
   startTime?: string | null;
   endTime?: string | null;
   priority?: "low" | "medium" | "high";
+  categoryId?: number | null;
 }): Task {
   const task: Task = {
     id: data.nextId++,
@@ -72,6 +89,7 @@ export function createTask(input: {
     startTime: input.startTime ?? null,
     endTime: input.endTime ?? null,
     priority: input.priority ?? "medium",
+    categoryId: input.categoryId ?? null,
     completed: false,
     completionNote: null,
     completedAt: null,
@@ -84,7 +102,7 @@ export function createTask(input: {
 
 export function updateTask(
   id: number,
-  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime" | "priority">>
+  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime" | "priority" | "categoryId">>
 ): Task | undefined {
   const task = data.tasks.find((t) => t.id === id);
   if (!task) return undefined;
@@ -95,6 +113,7 @@ export function updateTask(
   if (updates.startTime !== undefined) task.startTime = updates.startTime ?? null;
   if (updates.endTime !== undefined) task.endTime = updates.endTime ?? null;
   if (updates.priority !== undefined) task.priority = updates.priority;
+  if (updates.categoryId !== undefined) task.categoryId = updates.categoryId ?? null;
   save();
   return task;
 }
@@ -139,4 +158,45 @@ export function importTasks(
     }
   }
   return imported;
+}
+
+// ── Categories ───────────────────────────────────────────────────────────────
+export function getCategories(): Category[] {
+  return [...(data.categories ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+}
+
+export function createCategory(input: { name: string; color: string }): Category {
+  const cat: Category = {
+    id: (data.nextCategoryId ?? 1),
+    name: input.name,
+    color: input.color,
+    createdAt: new Date().toISOString(),
+  };
+  data.nextCategoryId = (data.nextCategoryId ?? 1) + 1;
+  data.categories = data.categories ?? [];
+  data.categories.push(cat);
+  save();
+  return cat;
+}
+
+export function updateCategory(id: number, updates: { name?: string; color?: string }): Category | undefined {
+  const cat = (data.categories ?? []).find((c) => c.id === id);
+  if (!cat) return undefined;
+  if (updates.name !== undefined) cat.name = updates.name;
+  if (updates.color !== undefined) cat.color = updates.color;
+  save();
+  return cat;
+}
+
+export function deleteCategory(id: number): boolean {
+  const cats = data.categories ?? [];
+  const idx = cats.findIndex((c) => c.id === id);
+  if (idx === -1) return false;
+  cats.splice(idx, 1);
+  // Detach from tasks
+  for (const t of data.tasks) {
+    if (t.categoryId === id) t.categoryId = null;
+  }
+  save();
+  return true;
 }

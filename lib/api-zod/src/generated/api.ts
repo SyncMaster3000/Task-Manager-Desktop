@@ -32,6 +32,7 @@ export const ListTasksResponseItem = zod.object({
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -54,7 +55,8 @@ export const CreateTaskBody = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
-  "priority": zod.enum(['low', 'medium', 'high']).optional()
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish()
 })
 
 
@@ -74,6 +76,7 @@ export const GetTaskResponse = zod.object({
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -99,7 +102,8 @@ export const UpdateTaskBody = zod.object({
   "dueDate": zod.coerce.date().optional(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
-  "priority": zod.enum(['low', 'medium', 'high']).optional()
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish()
 })
 
 export const UpdateTaskResponse = zod.object({
@@ -111,6 +115,7 @@ export const UpdateTaskResponse = zod.object({
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -146,6 +151,7 @@ export const CompleteTaskResponse = zod.object({
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -169,6 +175,7 @@ export const ReopenTaskResponse = zod.object({
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -191,13 +198,69 @@ export const ImportTasksBody = zod.object({
   "dueDate": zod.coerce.date(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
-  "priority": zod.enum(['low', 'medium', 'high']).optional()
+  "priority": zod.enum(['low', 'medium', 'high']).optional(),
+  "categoryId": zod.number().nullish()
 }))
 })
 
 export const ImportTasksResponse = zod.object({
   "imported": zod.number(),
   "total": zod.number()
+})
+
+
+/**
+ * @summary List categories
+ */
+export const ListCategoriesResponseItem = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "color": zod.string(),
+  "createdAt": zod.string()
+})
+export const ListCategoriesResponse = zod.array(ListCategoriesResponseItem)
+
+
+/**
+ * @summary Create a category
+ */
+
+
+
+export const CreateCategoryBody = zod.object({
+  "name": zod.string().min(1),
+  "color": zod.string()
+})
+
+
+/**
+ * @summary Update a category
+ */
+export const UpdateCategoryParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+
+
+export const UpdateCategoryBody = zod.object({
+  "name": zod.string().min(1).optional(),
+  "color": zod.string().optional()
+})
+
+export const UpdateCategoryResponse = zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "color": zod.string(),
+  "createdAt": zod.string()
+})
+
+
+/**
+ * @summary Delete a category
+ */
+export const DeleteCategoryParams = zod.object({
+  "id": zod.coerce.number()
 })
 
 
