@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Check, Edit2, Trash2, Undo } from "lucide-react";
+import { Check, Edit2, Trash2, Undo, Copy } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useQueryClient } from "@tanstack/react-query";
@@ -27,10 +27,11 @@ interface TaskTableProps {
   onEdit: (task: Task) => void;
   onDelete: (task: Task) => void;
   onReopen: (task: Task) => void;
+  onDuplicate: (task: Task) => void;
   isLoading: boolean;
 }
 
-export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete, onReopen, isLoading }: TaskTableProps) {
+export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete, onReopen, onDuplicate, isLoading }: TaskTableProps) {
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
@@ -169,12 +170,16 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                       <div className="flex justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                         {!task.completed ? (
                           <>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-100 dark:hover:bg-green-900/30" onClick={() => onComplete(task)}><Check className="h-4 w-4" /></Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/30" onClick={() => onEdit(task)}><Edit2 className="h-4 w-4" /></Button>
-                            <Button variant="ghost" size="icon" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-100 dark:hover:bg-red-900/30" onClick={() => onDelete(task)}><Trash2 className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Выполнить" className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-100 dark:hover:bg-green-900/30" onClick={() => onComplete(task)}><Check className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Редактировать" className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-100 dark:hover:bg-blue-900/30" onClick={() => onEdit(task)}><Edit2 className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Дублировать" className="h-8 w-8 text-slate-600 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-900/30" onClick={() => onDuplicate(task)}><Copy className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Удалить" className="h-8 w-8 text-red-600 hover:text-red-700 hover:bg-red-100 dark:hover:bg-red-900/30" onClick={() => onDelete(task)}><Trash2 className="h-4 w-4" /></Button>
                           </>
                         ) : (
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/30" onClick={() => onReopen(task)}><Undo className="h-4 w-4" /></Button>
+                          <>
+                            <Button variant="ghost" size="icon" title="Вернуть в работу" className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-100 dark:hover:bg-amber-900/30" onClick={() => onReopen(task)}><Undo className="h-4 w-4" /></Button>
+                            <Button variant="ghost" size="icon" title="Дублировать" className="h-8 w-8 text-slate-600 hover:text-slate-700 hover:bg-slate-100 dark:hover:bg-slate-900/30" onClick={() => onDuplicate(task)}><Copy className="h-4 w-4" /></Button>
+                          </>
                         )}
                       </div>
                     </TableCell>
