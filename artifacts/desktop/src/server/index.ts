@@ -3,14 +3,16 @@ import path from "path";
 import tasksRouter from "./routes/tasks";
 import reportsRouter from "./routes/reports";
 import categoriesRouter from "./routes/categories";
+import scheduleImportRouter from "./routes/schedule-import";
 
 export function createApp(frontendPath: string) {
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: "20mb" }));
 
   app.use("/api", tasksRouter);
   app.use("/api", reportsRouter);
   app.use("/api", categoriesRouter);
+  app.use("/api", scheduleImportRouter);
 
   app.use(express.static(frontendPath));
 

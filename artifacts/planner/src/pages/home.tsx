@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, useListCategories, getListCategoriesQueryKey, Task } from "@workspace/api-client-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag } from "lucide-react";
+import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag, GraduationCap } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -16,6 +16,7 @@ import TaskCompleteModal from "@/components/tasks/task-complete-modal";
 import ImportModal from "@/components/tasks/import-modal";
 import ReportsModal from "@/components/reports/reports-modal";
 import CategoriesModal from "@/components/categories/categories-modal";
+import ScheduleImportModal from "@/components/schedule/schedule-import-modal";
 import WeeklyCalendar from "@/components/calendar/weekly-calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
@@ -35,6 +36,7 @@ export default function Home() {
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
   const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   
   // Selected task state
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
@@ -179,6 +181,9 @@ export default function Home() {
               <Button variant="outline" size="sm" onClick={() => setIsImportOpen(true)}>
                 <Upload className="w-4 h-4 mr-2" /> Импорт
               </Button>
+              <Button variant="outline" size="sm" onClick={() => setIsScheduleOpen(true)}>
+                <GraduationCap className="w-4 h-4 mr-2" /> Расписание
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setIsCategoriesOpen(true)}>
                 <Tag className="w-4 h-4 mr-2" /> Категории
               </Button>
@@ -292,6 +297,11 @@ export default function Home() {
       <CategoriesModal
         isOpen={isCategoriesOpen}
         onClose={() => setIsCategoriesOpen(false)}
+      />
+
+      <ScheduleImportModal
+        isOpen={isScheduleOpen}
+        onClose={() => setIsScheduleOpen(false)}
       />
       
       <TaskCompleteModal 
