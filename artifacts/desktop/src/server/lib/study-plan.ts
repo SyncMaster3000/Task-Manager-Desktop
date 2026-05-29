@@ -1,0 +1,273 @@
+import fs from "fs";
+import path from "path";
+import mammoth from "mammoth";
+import * as cheerio from "cheerio";
+
+/**
+ * Хранилище учебно-тематических планов (.docx) и извлечение пар
+ * «номер темы → корректное название» из таблиц этих планов.
+ *
+ * Файлы планов лежат в папке userData/study-plans. Распарсенные планы кешируются
+ * в памяти на время сессии (ключ — имя файла + время модификации), чтобы не
+ * перечитывать .docx при каждом импорте расписания.
+ */
+
+let plansDir: string | null = null;
+
+/** Папка для хранения .docx планов задаётся из main-процесса (userData). */
+export function setStudyPlansUserDataDir(dir: string): void {
+  plansDir = path.join(dir, "study-plans");
+  try {
+    fs.mkdirSync(plansDir, { recursive: true });
+  } catch {
+    // Папку создадим лениво при первом обращении, если сейчас не удалось.
+  }
+}
+
+function getDir(): string {
+  if (!plansDir) {
+    // Фолбэк на случай, если каталог не был задан (например, в тестах).
+    plansDir = path.join(process.cwd(), "study-plans");
+  }
+  fs.mkdirSync(plansDir, { recursive: true });
+  return plansDir;
+}
+
+function isDocx(name: string): boolean {
+  return name.toLowerCase().endsWith(".docx");
+}
+
+/** Список доступных планов (имена .docx файлов). Никогда не бросает исключений. */
+export function listStudyPlans(): string[] {
+  try {
+    return fs
+      .readdirSync(getDir())
+      .filter(isDocx)
+      .sort((a, b) => a.localeCompare(b, "ru"));
+  } catch {
+    return [];
+  }
+}
+
+/** Сохраняет загруженный план. Возвращает фактическое имя файла. */
+export function saveStudyPlan(buffer: Buffer, originalName: string): string {
+  const safe = path
+    .basename(originalName)
+    .replace(/[\\/:*?"<>|]/g, "_")
+    .trim();
+  if (!isDocx(safe)) {
+    throw new Error("Учебный план должен быть в формате .docx");
+  }
+  const target = path.join(getDir(), safe);
+  fs.writeFileSync(target, buffer);
+  cache.delete(safe); // сбросить возможный устаревший кеш
+  return safe;
+}
+
+/** Удаляет план по имени. */
+export function deleteStudyPlan(name: string): void {
+  const safe = path.basename(name);
+  const target = path.join(getDir(), safe);
+  if (fs.existsSync(target)) fs.unlinkSync(target);
+  cache.delete(safe);
+}
+
+// ── Кеш распарсенных планов ──────────────────────────────────────────────────
+interface CacheEntry {
+  mtimeMs: number;
+  topics: Record<string, string>;
+}
+const cache = new Map<string, CacheEntry>();
+
+// ── Разбор таблиц .docx ──────────────────────────────────────────────────────
+function normalizeWS(s: string): string {
+  return s.replace(/\s+/g, " ").trim();
+}
+
+// Строит сетку ячеек таблицы с учётом объединённых ячеек (colspan/rowspan).
+function buildGrid($: cheerio.CheerioAPI, table: cheerio.Cheerio<any>): string[][] {
+  const rows = table.find("tr").toArray();
+  if (rows.length === 0) return [];
+  let numCols = 0;
+  $(rows[0])
+    .find("td,th")
+    .each((_, el) => {
+      numCols += Math.max(1, parseInt($(el).attr("colspan") || "1", 10) || 1);
+    });
+  if (numCols === 0) return [];
+
+  const carry: { count: number; content: string }[] = Array.from(
+    { length: numCols },
+    () => ({ count: 0, content: "" }),
+  );
+  const grid: string[][] = [];
+  for (const tr of rows) {
+    const cells = $(tr).find("td,th").toArray();
+    const rowOut: string[] = new Array(numCols).fill("");
+    let cellIdx = 0;
+    let col = 0;
+    while (col < numCols) {
+      if (carry[col].count > 0) {
+        rowOut[col] = carry[col].content;
+        carry[col].count--;
+        col++;
+        continue;
+      }
+      const cell = cells[cellIdx++];
+      if (!cell) break;
+      const content = normalizeWS($(cell).text());
+      const cs = Math.max(1, parseInt($(cell).attr("colspan") || "1", 10) || 1);
+      const rs = Math.max(1, parseInt($(cell).attr("rowspan") || "1", 10) || 1);
+      for (let j = 0; j < cs && col + j < numCols; j++) {
+        rowOut[col + j] = content;
+        if (rs > 1) {
+          carry[col + j].count = rs - 1;
+          carry[col + j].content = content;
+        }
+      }
+      col += cs;
+    }
+    grid.push(rowOut);
+  }
+  return grid;
+}
+
+const NUM_CELL_RE = /^\s*(\d{1,3})\s*[.)]?\s*$/;
+const COMBINED_RE = /^\s*(\d{1,3})\s*[.)]\s*(\S.*)$/s;
+
+/**
+ * Извлекает пары «номер темы → название» из всех таблиц документа.
+ *
+ * Поддерживает два варианта верстки плана:
+ *  1) Номер и название в РАЗНЫХ столбцах (определяем числовой столбец и
+ *     столбец с самым длинным текстом).
+ *  2) Номер и название в ОДНОЙ ячейке вида «5. Название темы».
+ *
+ * Никогда не бросает исключений — при ошибке разбора возвращает пустую карту.
+ */
+export async function parseStudyPlanTopics(
+  buffer: Buffer,
+): Promise<Record<string, string>> {
+  const topics: Record<string, string> = {};
+  try {
+    const { value: html } = await mammoth.convertToHtml({ buffer });
+    const $ = cheerio.load(html);
+
+    $("table").each((_, tbl) => {
+      const grid = buildGrid($, $(tbl));
+      if (grid.length === 0) return;
+      const cols = grid[0].length;
+
+      // Подсчёт «числовости» и длины текста по столбцам (по строкам данных).
+      const numericScore = new Array(cols).fill(0);
+      const textLen = new Array(cols).fill(0);
+      for (const row of grid) {
+        for (let c = 0; c < cols; c++) {
+          const v = (row[c] || "").trim();
+          if (NUM_CELL_RE.test(v)) numericScore[c]++;
+          textLen[c] += v.length;
+        }
+      }
+      let numCol = -1;
+      let bestNum = 0;
+      for (let c = 0; c < cols; c++) {
+        if (numericScore[c] > bestNum) {
+          bestNum = numericScore[c];
+          numCol = c;
+        }
+      }
+      let nameCol = -1;
+      let bestLen = -1;
+      for (let c = 0; c < cols; c++) {
+        if (c === numCol) continue;
+        if (textLen[c] > bestLen) {
+          bestLen = textLen[c];
+          nameCol = c;
+        }
+      }
+
+      for (const row of grid) {
+        // Вариант 1: номер и название в разных столбцах.
+        if (numCol >= 0 && nameCol >= 0 && numCol !== nameCol) {
+          const numM = (row[numCol] || "").match(NUM_CELL_RE);
+          const name = normalizeWS(row[nameCol] || "");
+          if (numM && name && name.length >= 3 && !/^\d+$/.test(name)) {
+            if (!topics[numM[1]]) topics[numM[1]] = name;
+          }
+        }
+        // Вариант 2: «5. Название» в одной ячейке — заполняем пробелы.
+        for (const cell of row) {
+          const m = (cell || "").match(COMBINED_RE);
+          if (m && m[2].trim().length >= 4) {
+            const num = m[1];
+            const name = normalizeWS(m[2]);
+            if (!topics[num]) topics[num] = name;
+          }
+        }
+      }
+    });
+  } catch {
+    // Повреждённый или нечитаемый .docx — возвращаем то, что успели собрать.
+  }
+  return topics;
+}
+
+/** Возвращает карту тем плана по имени файла, используя кеш по mtime. */
+export async function getPlanTopics(
+  name: string,
+): Promise<Record<string, string>> {
+  const safe = path.basename(name);
+  const target = path.join(getDir(), safe);
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(target);
+  } catch {
+    throw new Error(`Учебный план не найден: ${safe}`);
+  }
+  const hit = cache.get(safe);
+  if (hit && hit.mtimeMs === stat.mtimeMs) return hit.topics;
+
+  const buffer = fs.readFileSync(target);
+  const topics = await parseStudyPlanTopics(buffer);
+  cache.set(safe, { mtimeMs: stat.mtimeMs, topics });
+  return topics;
+}
+
+// ── Сопоставление плана с расписанием по имени ───────────────────────────────
+function normalizeName(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/\.docx$/i, "")
+    .replace(/[^a-zа-яё0-9 ]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Ищет планы, чьё имя совпадает с названием расписания или имеет общий префикс.
+ * Возвращает список совпавших имён и полный список доступных планов, чтобы
+ * фронтенд мог показать диалог выбора при 0 или нескольких совпадениях.
+ */
+export function matchPlans(source: string): { matches: string[]; all: string[] } {
+  const all = listStudyPlans();
+  const src = normalizeName(source || "");
+  if (!src) return { matches: [], all };
+
+  const matches: string[] = [];
+  for (const plan of all) {
+    const p = normalizeName(plan);
+    if (!p) continue;
+    let isMatch = false;
+    if (src.includes(p) || p.includes(src)) {
+      isMatch = true;
+    } else {
+      // Общий префикс не короче 6 значимых символов.
+      let i = 0;
+      const max = Math.min(src.length, p.length);
+      while (i < max && src[i] === p[i]) i++;
+      if (i >= 6) isMatch = true;
+    }
+    if (isMatch) matches.push(plan);
+  }
+  return { matches, all };
+}

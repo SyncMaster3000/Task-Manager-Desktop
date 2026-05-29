@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Task, useDeleteTask, useCompleteTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
+import { Task, useDeleteTask, useCompleteTask, useReopenTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -36,9 +36,11 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkCompleting, setIsBulkCompleting] = useState(false);
+  const [isBulkReopening, setIsBulkReopening] = useState(false);
 
   const deleteTask = useDeleteTask();
   const completeTask = useCompleteTask();
+  const reopenTask = useReopenTask();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -93,6 +95,29 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
     setIsBulkCompleting(false);
   };
 
+  // Массовый возврат выполненных задач «в работу». Возвращаем статус только
+  // действительно выполненным выбранным задачам — без дублирования и без потери
+  // связей (reopen лишь сбрасывает признак выполнения у существующей задачи).
+  const handleBulkReopen = async () => {
+    setIsBulkReopening(true);
+    const ids = Array.from(selectedIds).filter(id => {
+      const t = tasks.find(task => task.id === id);
+      return t && t.completed;
+    });
+    let reopened = 0;
+    for (const id of ids) {
+      await new Promise<void>(resolve => {
+        reopenTask.mutate({ id }, { onSettled: () => resolve() });
+        reopened++;
+      });
+    }
+    queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() });
+    toast({ title: `Возвращено в работу: ${reopened}` });
+    setSelectedIds(new Set());
+    setIsBulkReopening(false);
+  };
+
   if (isLoading) {
     return <div className="flex justify-center items-center h-64 text-muted-foreground"><span className="animate-pulse">Загрузка...</span></div>;
   }
@@ -121,7 +146,12 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
               <CheckCheck className="w-3.5 h-3.5 mr-1.5" /> {isBulkCompleting ? "Завершение..." : "Завершить выбранные"}
             </Button>
           )}
-          <Button variant="destructive" size="sm" onClick={() => setShowBulkConfirm(true)} disabled={isBulkCompleting}>
+          {status === "completed" && (
+            <Button variant="default" size="sm" className="bg-amber-600 hover:bg-amber-700 text-white" onClick={handleBulkReopen} disabled={isBulkReopening}>
+              <Undo className="w-3.5 h-3.5 mr-1.5" /> {isBulkReopening ? "Возврат..." : "Вернуть выбранные в работу"}
+            </Button>
+          )}
+          <Button variant="destructive" size="sm" onClick={() => setShowBulkConfirm(true)} disabled={isBulkCompleting || isBulkReopening}>
             <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Удалить выбранные
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Снять выделение</Button>

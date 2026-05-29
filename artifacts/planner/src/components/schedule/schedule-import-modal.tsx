@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,7 +6,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Upload, FileText, AlertCircle, FileSpreadsheet, Loader2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Upload, FileText, AlertCircle, FileSpreadsheet, Loader2, BookOpen, Trash2, Plus } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -26,6 +27,7 @@ interface ParsedLesson {
   endTime: string;
   groups: string;
   discipline: string;
+  topicNumber: string;
   kind: string;
   teacher: string;
   location: string;
@@ -45,11 +47,13 @@ interface Props {
 
 const STUDY_CATEGORY_NAME = "Учебные занятия";
 const STUDY_CATEGORY_COLOR = "#22c55e";
+const NO_PLAN = "__none__";
 
 export default function ScheduleImportModal({ isOpen, onClose }: Props) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const planInputRef = useRef<HTMLInputElement>(null);
 
   const [file, setFile] = useState<File | null>(null);
   const [teacher, setTeacher] = useState("");
@@ -60,13 +64,40 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
+  // ── Учебные планы (.docx) ──────────────────────────────────────────────────
+  const [availablePlans, setAvailablePlans] = useState<string[]>([]);
+  const [planMatches, setPlanMatches] = useState<string[]>([]);
+  const [selectedPlan, setSelectedPlan] = useState<string>(""); // "" = план не выбран
+  const [planTopics, setPlanTopics] = useState<Record<string, string> | null>(null);
+  const [planLoading, setPlanLoading] = useState(false);
+  const [uploadingPlan, setUploadingPlan] = useState(false);
+  const [showPlanManager, setShowPlanManager] = useState(false);
+
   const { data: categories } = useListCategories({ query: { enabled: isOpen, queryKey: getListCategoriesQueryKey() } });
   const createCategory = useCreateCategory();
   const createTask = useCreateTask();
 
+  // Загружаем список доступных планов при открытии окна.
+  const refreshPlans = async (): Promise<string[]> => {
+    try {
+      const res = await fetch("/api/study-plans");
+      if (!res.ok) return [];
+      const data = (await res.json()) as { plans: string[] };
+      setAvailablePlans(data.plans || []);
+      return data.plans || [];
+    } catch {
+      return [];
+    }
+  };
+
+  useEffect(() => {
+    if (isOpen) refreshPlans();
+  }, [isOpen]);
+
   const reset = () => {
     setFile(null); setTeacher(""); setResult(null); setSelected(new Set());
     setError(null); setProgress(null); setIsParsing(false); setIsCreating(false);
+    setPlanMatches([]); setSelectedPlan(""); setPlanTopics(null); setShowPlanManager(false);
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
@@ -86,6 +117,27 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
     setResult(null);
   };
 
+  // Загружает карту тем выбранного плана (или очищает её).
+  const loadTopics = async (planName: string) => {
+    if (!planName) { setPlanTopics(null); return; }
+    setPlanLoading(true);
+    try {
+      const res = await fetch(`/api/study-plans/topics?name=${encodeURIComponent(planName)}`);
+      if (!res.ok) throw new Error();
+      const data = (await res.json()) as { topics: Record<string, string> };
+      setPlanTopics(data.topics || {});
+      const count = Object.keys(data.topics || {}).length;
+      if (count === 0) {
+        toast({ title: "Темы не распознаны", description: "В выбранном плане не удалось найти таблицу с темами.", variant: "destructive" });
+      }
+    } catch {
+      setPlanTopics({});
+      toast({ title: "Не удалось прочитать план", variant: "destructive" });
+    } finally {
+      setPlanLoading(false);
+    }
+  };
+
   const handleParse = async () => {
     if (!file || !teacher.trim()) return;
     setIsParsing(true);
@@ -102,6 +154,27 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
       const data = (await res.json()) as ParseResult;
       setResult(data);
       setSelected(new Set(data.lessons.map((_, i) => i)));
+
+      // Автоматический подбор учебного плана по названию расписания.
+      try {
+        const mres = await fetch(`/api/study-plans/match?source=${encodeURIComponent(data.source || "")}`);
+        if (mres.ok) {
+          const md = (await mres.json()) as { matches: string[]; all: string[] };
+          setAvailablePlans(md.all || []);
+          setPlanMatches(md.matches || []);
+          // Ровно одно совпадение — выбираем автоматически. Иначе ждём выбора пользователя.
+          if ((md.matches || []).length === 1) {
+            setSelectedPlan(md.matches[0]);
+            loadTopics(md.matches[0]);
+          } else {
+            setSelectedPlan("");
+            setPlanTopics(null);
+          }
+        }
+      } catch {
+        // Подбор плана не критичен — продолжаем без него.
+      }
+
       if (data.lessons.length === 0) {
         toast({
           title: "Занятия не найдены",
@@ -114,6 +187,67 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
       setError(msg);
     } finally {
       setIsParsing(false);
+    }
+  };
+
+  // Сопоставляет занятие с корректным названием темы из выбранного плана.
+  // found === true  → название взято из плана.
+  // found === false → план выбран, но номер темы в нём не найден (нужен флаг).
+  // found === null  → план не выбран, используем оригинальное название.
+  const resolveLesson = (lesson: ParsedLesson): { name: string; found: boolean | null } => {
+    if (!selectedPlan || !planTopics) return { name: lesson.discipline, found: null };
+    if (lesson.topicNumber && planTopics[lesson.topicNumber]) {
+      return { name: planTopics[lesson.topicNumber], found: true };
+    }
+    return { name: lesson.discipline, found: false };
+  };
+
+  const handlePlanUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    if (planInputRef.current) planInputRef.current.value = "";
+    if (!f) return;
+    if (!f.name.toLowerCase().endsWith(".docx")) {
+      toast({ title: "Учебный план должен быть .docx", variant: "destructive" });
+      return;
+    }
+    setUploadingPlan(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", f);
+      const res = await fetch("/api/study-plans/upload", { method: "POST", body: fd });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.message || "Ошибка загрузки");
+      }
+      const data = (await res.json()) as { name: string; plans: string[] };
+      setAvailablePlans(data.plans || []);
+      toast({ title: "Учебный план добавлен", description: data.name });
+      // Если расписание уже разобрано — обновим подбор.
+      if (result) {
+        const mres = await fetch(`/api/study-plans/match?source=${encodeURIComponent(result.source || "")}`);
+        if (mres.ok) {
+          const md = (await mres.json()) as { matches: string[]; all: string[] };
+          setPlanMatches(md.matches || []);
+        }
+      }
+    } catch (err) {
+      toast({ title: err instanceof Error ? err.message : "Ошибка загрузки", variant: "destructive" });
+    } finally {
+      setUploadingPlan(false);
+    }
+  };
+
+  const handlePlanDelete = async (name: string) => {
+    try {
+      const res = await fetch(`/api/study-plans/${encodeURIComponent(name)}`, { method: "DELETE" });
+      if (!res.ok) throw new Error();
+      const data = (await res.json()) as { plans: string[] };
+      setAvailablePlans(data.plans || []);
+      setPlanMatches((prev) => prev.filter((p) => p !== name));
+      if (selectedPlan === name) { setSelectedPlan(""); setPlanTopics(null); }
+      toast({ title: "План удалён", description: name });
+    } catch {
+      toast({ title: "Не удалось удалить план", variant: "destructive" });
     }
   };
 
@@ -140,17 +274,19 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
       let done = 0;
       setProgress({ done: 0, total: picks.length });
       for (const lesson of picks) {
+        const resolved = resolveLesson(lesson);
+        // Итоговая задача: дата, время, аудитория, преподаватель, номер темы и
+        // корректное название темы.
         const descParts: string[] = [];
+        if (lesson.topicNumber) descParts.push(`Тема №${lesson.topicNumber}`);
         if (lesson.kind) descParts.push(lesson.kind);
-        if (lesson.groups) {
-          descParts.push(`Группы: ${lesson.groups}`);
-        } else if (result.source) {
-          descParts.push(result.source);
-        }
-        if (lesson.location) descParts.push(lesson.location);
+        if (lesson.groups) descParts.push(`Группы: ${lesson.groups}`);
+        else if (result.source) descParts.push(result.source);
+        if (lesson.location) descParts.push(`Аудитория: ${lesson.location}`);
+        if (resolved.found === false) descParts.push("⚠️ название не найдено");
         await createTask.mutateAsync({
           data: {
-            name: lesson.discipline,
+            name: resolved.name,
             description: descParts.join(" • "),
             assignee: lesson.teacher || teacher.trim(),
             dueDate: lesson.date,
@@ -189,13 +325,18 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
     else setSelected(new Set(result.lessons.map((_, i) => i)));
   };
 
+  // Сколько занятий получат флаг «название не найдено» при текущем выборе плана.
+  const unmatchedCount = result && selectedPlan && planTopics
+    ? result.lessons.filter((l) => !(l.topicNumber && planTopics[l.topicNumber])).length
+    : 0;
+
   return (
     <Dialog open={isOpen} onOpenChange={(o) => { if (!o) handleClose(); }}>
       <DialogContent className="sm:max-w-[760px] max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>Импорт расписания занятий</DialogTitle>
           <DialogDescription>
-            Загрузите файл расписания (.docx или .pdf), укажите фамилию преподавателя — система найдёт его занятия и создаст задачи в категории «Учебные занятия».
+            Загрузите файл расписания (.docx или .pdf), укажите фамилию преподавателя — система найдёт его занятия и создаст задачи в категории «Учебные занятия». При наличии учебно-тематического плана названия тем подставятся по их номерам.
           </DialogDescription>
         </DialogHeader>
 
@@ -254,6 +395,81 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
             </div>
           </div>
 
+          {/* Учебные планы: управление + выбор */}
+          <div className="border rounded-lg">
+            <div className="px-3 py-2 flex items-center justify-between gap-2 bg-muted/40">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                <BookOpen className="w-4 h-4 text-primary" /> Учебно-тематические планы
+                <span className="text-xs text-muted-foreground font-normal">({availablePlans.length})</span>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setShowPlanManager((v) => !v)}>
+                {showPlanManager ? "Скрыть" : "Управление"}
+              </Button>
+            </div>
+
+            {showPlanManager && (
+              <div className="px-3 py-2 border-t space-y-2">
+                <input ref={planInputRef} type="file" accept=".docx" className="hidden" onChange={handlePlanUpload} />
+                <Button variant="outline" size="sm" onClick={() => planInputRef.current?.click()} disabled={uploadingPlan}>
+                  {uploadingPlan ? <><Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" /> Загрузка...</> : <><Plus className="w-3.5 h-3.5 mr-1.5" /> Добавить план (.docx)</>}
+                </Button>
+                {availablePlans.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Планов пока нет. Добавьте .docx с таблицей тем.</p>
+                ) : (
+                  <div className="divide-y border rounded-md max-h-[140px] overflow-auto">
+                    {availablePlans.map((p) => (
+                      <div key={p} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                        <span className="truncate" title={p}>{p}</span>
+                        <Button variant="ghost" size="icon" className="h-7 w-7 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/30" onClick={() => handlePlanDelete(p)} title="Удалить">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Выбор плана для текущего расписания (после разбора) */}
+            {result && (
+              <div className="px-3 py-2 border-t space-y-1.5">
+                <Label className="text-xs">Учебный план для подстановки названий тем</Label>
+                <Select
+                  value={selectedPlan || NO_PLAN}
+                  onValueChange={(v) => {
+                    const plan = v === NO_PLAN ? "" : v;
+                    setSelectedPlan(plan);
+                    loadTopics(plan);
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Без учебного плана" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_PLAN}>Без учебного плана (оригинальные названия)</SelectItem>
+                    {availablePlans.map((p) => (
+                      <SelectItem key={p} value={p}>
+                        {p}{planMatches.includes(p) ? "  ✓ совпадение" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {planMatches.length === 0 && availablePlans.length > 0 && (
+                  <p className="text-xs text-amber-600">Точного совпадения по названию не найдено — выберите план вручную.</p>
+                )}
+                {planMatches.length > 1 && (
+                  <p className="text-xs text-amber-600">Найдено несколько подходящих планов — выберите нужный.</p>
+                )}
+                {planLoading && <p className="text-xs text-muted-foreground flex items-center gap-1"><Loader2 className="w-3 h-3 animate-spin" /> Чтение плана...</p>}
+                {!planLoading && selectedPlan && planTopics && (
+                  <p className="text-xs text-muted-foreground">
+                    Тем в плане: {Object.keys(planTopics).length}. {unmatchedCount > 0 && <span className="text-amber-600">Без названия по номеру: {unmatchedCount}.</span>}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+
           {error && (
             <Alert variant="destructive">
               <AlertCircle className="h-4 w-4" />
@@ -294,19 +510,26 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
                   <div className="divide-y">
                     {result.lessons.map((l, i) => {
                       const checked = selected.has(i);
+                      const resolved = resolveLesson(l);
                       let dateLabel = l.date;
                       try { dateLabel = format(parseISO(l.date), "d MMMM, EEEE", { locale: ru }); } catch {}
                       return (
                         <label key={i} className={`flex items-start gap-3 px-3 py-2 cursor-pointer hover:bg-muted/40 ${checked ? "" : "opacity-60"}`}>
                           <Checkbox checked={checked} onCheckedChange={() => toggle(i)} className="mt-1" />
                           <div className="flex-1 min-w-0 text-sm">
-                            <div className="font-medium truncate">{l.discipline}</div>
+                            <div className="font-medium truncate">
+                              {l.topicNumber && <span className="text-muted-foreground mr-1">№{l.topicNumber}</span>}
+                              {resolved.name}
+                              {resolved.found === false && <span className="ml-2 text-amber-600 text-xs whitespace-nowrap">⚠️ название не найдено</span>}
+                              {resolved.found === true && <span className="ml-2 text-emerald-600 text-xs whitespace-nowrap">✓ из плана</span>}
+                            </div>
                             <div className="text-xs text-muted-foreground flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                               <span>📅 {dateLabel}</span>
                               <span>🕒 {l.startTime}–{l.endTime}</span>
                               {l.kind && <span>📚 {l.kind}</span>}
                               {l.groups && <span>👥 {l.groups}</span>}
                               {l.location && <span>📍 {l.location}</span>}
+                              {l.teacher && <span>👤 {l.teacher}</span>}
                             </div>
                           </div>
                         </label>

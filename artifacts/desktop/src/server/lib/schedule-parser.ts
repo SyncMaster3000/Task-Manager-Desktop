@@ -1,5 +1,6 @@
 import mammoth from "mammoth";
 import * as cheerio from "cheerio";
+import { cleanTaskDescription } from "./clean-description";
 // pdf-parse v1: import lib path directly to skip the index.js test-mode side effect.
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require("pdf-parse/lib/pdf-parse.js") as (
@@ -11,10 +12,28 @@ export interface ParsedLesson {
   startTime: string;   // HH:MM
   endTime: string;     // HH:MM
   groups: string;      // e.g. "I-14, I-15, VI-8"
-  discipline: string;  // topic + name
+  discipline: string;  // topic + name (cleaned of admin junk)
+  topicNumber: string; // extracted topic number, "" if none found
   kind: string;        // Лекция / Практическое / ...
   teacher: string;     // raw teacher cell text
-  location: string;    // place
+  location: string;    // place (аудитория)
+}
+
+// Извлекает номер темы из текста дисциплины расписания.
+// Поддерживает «Тема 5», «Тема № 5», «Т.5», ведущее «5.» / «5)».
+function extractTopicNumber(text: string): string {
+  if (!text) return "";
+  const m =
+    text.match(/(?:тема|тему|темы|т)\s*\.?\s*№?\s*(\d{1,3})/i) ||
+    text.match(/^\s*№?\s*(\d{1,3})\s*[.)]/);
+  return m ? m[1] : "";
+}
+
+// Очищает текст от административного мусора, сохраняя оригинал как фолбэк, если
+// после очистки ничего полезного не осталось.
+function cleanOrKeep(raw: string): string {
+  const cleaned = cleanTaskDescription(raw).cleaned;
+  return cleaned || raw.trim();
 }
 
 export interface ParseResult {
@@ -144,7 +163,12 @@ async function parseDocx(buffer: Buffer, teacher: string): Promise<ParseResult> 
       if (t) titleParts.push(t);
     });
   }
-  const source = titleParts.join(" ").slice(0, 500);
+  // Очищаем заголовок построчно (штампы УТВЕРЖДАЮ/СОГЛАСОВАНО, подписи, звания,
+  // даты) ДО склейки в одну строку.
+  const rawTitle = titleParts.join("\n");
+  const source = (cleanTaskDescription(rawTitle).cleaned || rawTitle)
+    .replace(/\s*\n\s*/g, " ")
+    .slice(0, 500);
 
   const lessons: ParsedLesson[] = [];
   let totalRows = 0;
@@ -175,7 +199,9 @@ async function parseDocx(buffer: Buffer, teacher: string): Promise<ParseResult> 
       const time = parseTimeRange(timeStr);
       if (!date || !time) continue;
 
-      const discipline = get("discipline") || "Занятие";
+      const rawDiscipline = get("discipline") || "Занятие";
+      const discipline = cleanOrKeep(normalizeWS(rawDiscipline)) || "Занятие";
+      const topicNumber = extractTopicNumber(rawDiscipline);
       const groups = get("groups").replace(/\s*\n\s*/g, ", ");
       const kind = get("kind");
       const location = get("location");
@@ -186,6 +212,7 @@ async function parseDocx(buffer: Buffer, teacher: string): Promise<ParseResult> 
         endTime: time.end,
         groups: normalizeWS(groups),
         discipline: normalizeWS(discipline),
+        topicNumber,
         kind: normalizeWS(kind),
         teacher: normalizeWS(teacherCell),
         location: normalizeWS(location),
@@ -209,7 +236,10 @@ async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
     titleParts.push(lines[i]);
     if (titleParts.length >= 6) break;
   }
-  const source = titleParts.join(" ").slice(0, 500);
+  const rawTitle = titleParts.join("\n");
+  const source = (cleanTaskDescription(rawTitle).cleaned || rawTitle)
+    .replace(/\s*\n\s*/g, " ")
+    .slice(0, 500);
 
   const lessons: ParsedLesson[] = [];
   let totalRows = 0;
@@ -241,7 +271,10 @@ async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
     // Teacher: try to extract a fragment containing the surname
     const q = teacher.trim();
     let teacherCell = "";
-    const re = new RegExp(`${q}[^\\s]*\\s*[А-ЯЁ]\\.[А-ЯЁ]\\.`, "u");
+    // Экранируем ввод пользователя — фамилия может содержать спецсимволы regex
+    // (дефис, точку и т.п.), иначе RegExp бросит исключение и сорвёт разбор.
+    const qEsc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = new RegExp(`${qEsc}[^\\s]*\\s*[А-ЯЁ]\\.[А-ЯЁ]\\.`, "u");
     const tm = blob.match(re);
     if (tm) teacherCell = tm[0]; else teacherCell = q;
 
@@ -253,6 +286,8 @@ async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
       .replace(locationMatch?.[0] ?? "", "");
     if (groupMatch) for (const g of groupMatch) discipline = discipline.replace(g, "");
     discipline = normalizeWS(discipline) || "Занятие";
+    const topicNumber = extractTopicNumber(discipline);
+    discipline = cleanOrKeep(discipline) || "Занятие";
 
     lessons.push({
       date: currentDate,
@@ -260,6 +295,7 @@ async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
       endTime: t.end,
       groups: (groupMatch || []).join(", "),
       discipline: discipline.slice(0, 300),
+      topicNumber,
       kind: kindMatch?.[0] ?? "",
       teacher: teacherCell,
       location: locationMatch?.[0] ?? "",
