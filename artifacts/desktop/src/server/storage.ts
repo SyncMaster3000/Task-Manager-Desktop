@@ -1,16 +1,20 @@
 import fs from "fs";
 import path from "path";
 
+export type Recurrence = "none" | "daily" | "weekly" | "monthly" | "yearly";
+
 export interface Task {
   id: number;
   name: string;
   description: string | null;
   assignee: string;
-  dueDate: string;
+  dueDate: string | null;
   startTime: string | null;
   endTime: string | null;
   priority: "low" | "medium" | "high";
   categoryId: number | null;
+  longTerm: boolean;
+  recurrence: Recurrence;
   completed: boolean;
   completionNote: string | null;
   completedAt: string | null;
@@ -21,6 +25,7 @@ export interface Category {
   id: number;
   name: string;
   color: string;
+  longTerm: boolean;
   createdAt: string;
 }
 
@@ -51,6 +56,12 @@ export function initStorage(dataDir: string): void {
   for (const t of data.tasks) {
     if (t.categoryId === undefined) (t as Task).categoryId = null;
     if (!t.priority) (t as Task).priority = "medium";
+    if (t.longTerm === undefined) (t as Task).longTerm = false;
+    if (t.recurrence === undefined) (t as Task).recurrence = "none";
+    if (t.dueDate === undefined) (t as Task).dueDate = null;
+  }
+  for (const c of data.categories) {
+    if (c.longTerm === undefined) (c as Category).longTerm = false;
   }
 }
 
@@ -58,11 +69,32 @@ function save(): void {
   fs.writeFileSync(dbPath, JSON.stringify(data, null, 2), "utf-8");
 }
 
-export function getTasks(status: "active" | "completed" | "all" = "all"): Task[] {
+const RECUR_HORIZON: Record<Recurrence, number> = { none: 1, daily: 30, weekly: 26, monthly: 12, yearly: 3 };
+
+function addRecurrence(dateStr: string, kind: Recurrence, n: number): string {
+  const [y, m, day] = dateStr.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, day));
+  if (kind === "daily") d.setUTCDate(d.getUTCDate() + n);
+  else if (kind === "weekly") d.setUTCDate(d.getUTCDate() + n * 7);
+  else if (kind === "monthly") d.setUTCMonth(d.getUTCMonth() + n);
+  else if (kind === "yearly") d.setUTCFullYear(d.getUTCFullYear() + n);
+  return d.toISOString().split("T")[0];
+}
+
+export function getTasks(
+  status: "active" | "completed" | "all" = "all",
+  scope: "all" | "regular" | "longterm" = "all",
+): Task[] {
   let tasks = [...data.tasks];
   if (status === "active") tasks = tasks.filter((t) => !t.completed);
   else if (status === "completed") tasks = tasks.filter((t) => t.completed);
-  tasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  if (scope === "regular") tasks = tasks.filter((t) => !t.longTerm);
+  else if (scope === "longterm") tasks = tasks.filter((t) => t.longTerm);
+  tasks.sort((a, b) => {
+    const da = a.dueDate ?? "";
+    const db = b.dueDate ?? "";
+    return status === "completed" ? db.localeCompare(da) : da.localeCompare(db);
+  });
   return tasks;
 }
 
@@ -73,47 +105,81 @@ export function getTask(id: number): Task | undefined {
 export function createTask(input: {
   name: string;
   description?: string | null;
-  assignee: string;
-  dueDate: string;
+  assignee?: string | null;
+  dueDate?: string | null;
   startTime?: string | null;
   endTime?: string | null;
   priority?: "low" | "medium" | "high";
   categoryId?: number | null;
+  longTerm?: boolean;
+  recurrence?: Recurrence;
 }): Task {
-  const task: Task = {
+  const longTerm = input.longTerm ?? false;
+  const recurrence: Recurrence = input.recurrence ?? "none";
+  const baseDate = longTerm ? null : (input.dueDate ?? null);
+
+  const make = (dueDate: string | null): Task => ({
     id: data.nextId++,
     name: input.name,
     description: input.description ?? null,
-    assignee: input.assignee,
-    dueDate: input.dueDate,
+    assignee: input.assignee ?? "",
+    dueDate,
     startTime: input.startTime ?? null,
     endTime: input.endTime ?? null,
     priority: input.priority ?? "medium",
     categoryId: input.categoryId ?? null,
+    longTerm,
+    recurrence,
     completed: false,
     completionNote: null,
     completedAt: null,
     createdAt: new Date().toISOString(),
-  };
-  data.tasks.push(task);
+  });
+
+  let first: Task;
+  if (!longTerm && baseDate && recurrence !== "none") {
+    const count = RECUR_HORIZON[recurrence];
+    first = make(baseDate);
+    data.tasks.push(first);
+    for (let i = 1; i < count; i++) {
+      data.tasks.push(make(addRecurrence(baseDate, recurrence, i)));
+    }
+  } else {
+    first = make(baseDate);
+    data.tasks.push(first);
+  }
   save();
-  return task;
+  return first;
 }
 
 export function updateTask(
   id: number,
-  updates: Partial<Pick<Task, "name" | "description" | "assignee" | "dueDate" | "startTime" | "endTime" | "priority" | "categoryId">>
+  updates: Partial<{
+    name: string;
+    description: string | null;
+    assignee: string | null;
+    dueDate: string | null;
+    startTime: string | null;
+    endTime: string | null;
+    priority: "low" | "medium" | "high";
+    categoryId: number | null;
+    longTerm: boolean;
+    recurrence: Recurrence;
+  }>
 ): Task | undefined {
   const task = data.tasks.find((t) => t.id === id);
   if (!task) return undefined;
   if (updates.name !== undefined) task.name = updates.name;
   if (updates.description !== undefined) task.description = updates.description ?? null;
-  if (updates.assignee !== undefined) task.assignee = updates.assignee;
-  if (updates.dueDate !== undefined) task.dueDate = updates.dueDate;
+  if (updates.assignee !== undefined) task.assignee = updates.assignee ?? "";
+  if (updates.dueDate !== undefined) task.dueDate = updates.dueDate ?? null;
   if (updates.startTime !== undefined) task.startTime = updates.startTime ?? null;
   if (updates.endTime !== undefined) task.endTime = updates.endTime ?? null;
   if (updates.priority !== undefined) task.priority = updates.priority;
   if (updates.categoryId !== undefined) task.categoryId = updates.categoryId ?? null;
+  if (updates.longTerm !== undefined) task.longTerm = updates.longTerm;
+  if (updates.recurrence !== undefined) task.recurrence = updates.recurrence;
+  if (task.longTerm) task.dueDate = null;
   save();
   return task;
 }
@@ -147,12 +213,23 @@ export function deleteTask(id: number): boolean {
 }
 
 export function importTasks(
-  tasks: Array<{ name: string; description?: string | null; assignee: string; dueDate: string }>
+  tasks: Array<{
+    name: string;
+    description?: string | null;
+    assignee?: string | null;
+    dueDate?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    priority?: "low" | "medium" | "high";
+    categoryId?: number | null;
+    longTerm?: boolean;
+    recurrence?: Recurrence;
+  }>
 ): number {
   let imported = 0;
   for (const t of tasks) {
     try {
-      createTask(t);
+      createTask({ ...t, recurrence: "none" });
       imported++;
     } catch {
     }
@@ -165,11 +242,12 @@ export function getCategories(): Category[] {
   return [...(data.categories ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ru"));
 }
 
-export function createCategory(input: { name: string; color: string }): Category {
+export function createCategory(input: { name: string; color: string; longTerm?: boolean }): Category {
   const cat: Category = {
     id: (data.nextCategoryId ?? 1),
     name: input.name,
     color: input.color,
+    longTerm: input.longTerm ?? false,
     createdAt: new Date().toISOString(),
   };
   data.nextCategoryId = (data.nextCategoryId ?? 1) + 1;
@@ -179,11 +257,12 @@ export function createCategory(input: { name: string; color: string }): Category
   return cat;
 }
 
-export function updateCategory(id: number, updates: { name?: string; color?: string }): Category | undefined {
+export function updateCategory(id: number, updates: { name?: string; color?: string; longTerm?: boolean }): Category | undefined {
   const cat = (data.categories ?? []).find((c) => c.id === id);
   if (!cat) return undefined;
   if (updates.name !== undefined) cat.name = updates.name;
   if (updates.color !== undefined) cat.color = updates.color;
+  if (updates.longTerm !== undefined) cat.longTerm = updates.longTerm;
   save();
   return cat;
 }

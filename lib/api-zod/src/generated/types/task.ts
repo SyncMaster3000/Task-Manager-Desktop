@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TaskPriority } from './taskPriority';
+import type { TaskRecurrence } from './taskRecurrence';
 
 export interface Task {
   id: number;
@@ -13,7 +14,8 @@ export interface Task {
   /** @nullable */
   description?: string | null;
   assignee: string;
-  dueDate: Date;
+  /** @nullable */
+  dueDate?: Date | null;
   /** @nullable */
   startTime?: string | null;
   /** @nullable */
@@ -21,6 +23,8 @@ export interface Task {
   priority?: TaskPriority;
   /** @nullable */
   categoryId?: number | null;
+  longTerm: boolean;
+  recurrence: TaskRecurrence;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;

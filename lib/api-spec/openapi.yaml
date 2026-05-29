@@ -40,6 +40,12 @@ paths:
             type: string
             enum: [all, active, completed]
           description: Filter by status
+        - name: scope
+          in: query
+          schema:
+            type: string
+            enum: [all, regular, longterm]
+          description: Filter by task scope (regular = dated tasks, longterm = long-term tasks)
       responses:
         "200":
           description: List of tasks
@@ -296,6 +302,27 @@ paths:
               schema:
                 $ref: "#/components/schemas/MonthlyReport"
 
+  /reports/weekly:
+    get:
+      operationId: getWeeklyReport
+      tags: [reports]
+      summary: Get tasks for the 7-day week starting at the given date
+      parameters:
+        - name: start
+          in: query
+          required: true
+          schema:
+            type: string
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          description: Start date of the week (yyyy-mm-dd)
+      responses:
+        "200":
+          description: Weekly report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WeeklyReport"
+
   /reports/yearly:
     get:
       operationId: getYearlyReport
@@ -340,7 +367,7 @@ components:
 
     Task:
       type: object
-      required: [id, name, assignee, dueDate, completed, createdAt]
+      required: [id, name, assignee, completed, createdAt, longTerm, recurrence]
       properties:
         id:
           type: integer
@@ -351,7 +378,7 @@ components:
         assignee:
           type: string
         dueDate:
-          type: string
+          type: ["string", "null"]
           format: date
         startTime:
           type: ["string", "null"]
@@ -362,6 +389,11 @@ components:
           enum: [low, medium, high]
         categoryId:
           type: ["integer", "null"]
+        longTerm:
+          type: boolean
+        recurrence:
+          type: string
+          enum: [none, daily, weekly, monthly, yearly]
         completed:
           type: boolean
         completionNote:
@@ -373,7 +405,7 @@ components:
 
     TaskInput:
       type: object
-      required: [name, assignee, dueDate]
+      required: [name]
       properties:
         name:
           type: string
@@ -382,9 +414,8 @@ components:
           type: string
         assignee:
           type: string
-          minLength: 1
         dueDate:
-          type: string
+          type: ["string", "null"]
           format: date
         startTime:
           type: string
@@ -395,6 +426,11 @@ components:
           enum: [low, medium, high]
         categoryId:
           type: ["integer", "null"]
+        longTerm:
+          type: boolean
+        recurrence:
+          type: string
+          enum: [none, daily, weekly, monthly, yearly]
 
     TaskUpdate:
       type: object
@@ -406,9 +442,8 @@ components:
           type: string
         assignee:
           type: string
-          minLength: 1
         dueDate:
-          type: string
+          type: ["string", "null"]
           format: date
         startTime:
           type: string
@@ -419,10 +454,15 @@ components:
           enum: [low, medium, high]
         categoryId:
           type: ["integer", "null"]
+        longTerm:
+          type: boolean
+        recurrence:
+          type: string
+          enum: [none, daily, weekly, monthly, yearly]
 
     Category:
       type: object
-      required: [id, name, color, createdAt]
+      required: [id, name, color, createdAt, longTerm]
       properties:
         id:
           type: integer
@@ -430,6 +470,8 @@ components:
           type: string
         color:
           type: string
+        longTerm:
+          type: boolean
         createdAt:
           type: string
 
@@ -442,6 +484,8 @@ components:
           minLength: 1
         color:
           type: string
+        longTerm:
+          type: boolean
 
     CategoryUpdate:
       type: object
@@ -451,10 +495,11 @@ components:
           minLength: 1
         color:
           type: string
+        longTerm:
+          type: boolean
 
     CompletionNote:
       type: object
-      required: [note]
       properties:
         note:
           type: string
@@ -508,6 +553,8 @@ components:
           type: string
         dueDate:
           type: string
+        categoryId:
+          type: ["integer", "null"]
         completed:
           type: boolean
         completionNote:
@@ -545,6 +592,25 @@ components:
         month:
           type: integer
         monthName:
+          type: string
+        tasks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReportTask"
+        completed:
+          type: integer
+        inProgress:
+          type: integer
+        overdue:
+          type: integer
+
+    WeeklyReport:
+      type: object
+      required: [start, end, tasks, completed, inProgress, overdue]
+      properties:
+        start:
+          type: string
+        end:
           type: string
         tasks:
           type: array

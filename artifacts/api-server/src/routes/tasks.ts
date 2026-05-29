@@ -11,6 +11,25 @@ import { eq, sql } from "drizzle-orm";
 
 const router = Router();
 
+const RECUR_HORIZON: Record<string, number> = { daily: 30, weekly: 26, monthly: 12, yearly: 3 };
+
+function addRecurrence(dateStr: string, kind: string, n: number): string {
+  const [y, m, day] = dateStr.split("-").map(Number);
+  const d = new Date(Date.UTC(y, m - 1, day));
+  if (kind === "daily") d.setUTCDate(d.getUTCDate() + n);
+  else if (kind === "weekly") d.setUTCDate(d.getUTCDate() + n * 7);
+  else if (kind === "monthly") d.setUTCMonth(d.getUTCMonth() + n);
+  else if (kind === "yearly") d.setUTCFullYear(d.getUTCFullYear() + n);
+  return d.toISOString().split("T")[0];
+}
+
+function recurrenceDates(startDate: string, kind: string): string[] {
+  const count = RECUR_HORIZON[kind] ?? 1;
+  const dates: string[] = [];
+  for (let i = 0; i < count; i++) dates.push(addRecurrence(startDate, kind, i));
+  return dates;
+}
+
 function formatTask(task: typeof tasksTable.$inferSelect) {
   return {
     id: task.id,
@@ -18,6 +37,12 @@ function formatTask(task: typeof tasksTable.$inferSelect) {
     description: task.description ?? null,
     assignee: task.assignee,
     dueDate: task.dueDate,
+    startTime: task.startTime ?? null,
+    endTime: task.endTime ?? null,
+    priority: task.priority,
+    categoryId: task.categoryId ?? null,
+    longTerm: task.longTerm,
+    recurrence: task.recurrence,
     completed: task.completed,
     completionNote: task.completionNote ?? null,
     completedAt: task.completedAt ? task.completedAt.toISOString() : null,
@@ -29,15 +54,19 @@ function formatTask(task: typeof tasksTable.$inferSelect) {
 router.get("/tasks", async (req, res) => {
   const parsed = ListTasksQueryParams.safeParse(req.query);
   const status = parsed.success ? parsed.data.status : "all";
+  const scope = parsed.success ? parsed.data.scope : "all";
 
-  let rows;
-  if (status === "active") {
-    rows = await db.select().from(tasksTable).where(eq(tasksTable.completed, false)).orderBy(tasksTable.dueDate);
-  } else if (status === "completed") {
-    rows = await db.select().from(tasksTable).where(eq(tasksTable.completed, true)).orderBy(sql`${tasksTable.dueDate} desc`);
-  } else {
-    rows = await db.select().from(tasksTable).orderBy(tasksTable.dueDate);
-  }
+  let rows = await db.select().from(tasksTable);
+  if (status === "active") rows = rows.filter((t) => !t.completed);
+  else if (status === "completed") rows = rows.filter((t) => t.completed);
+  if (scope === "regular") rows = rows.filter((t) => !t.longTerm);
+  else if (scope === "longterm") rows = rows.filter((t) => t.longTerm);
+
+  rows.sort((a, b) => {
+    const da = a.dueDate ?? "";
+    const db_ = b.dueDate ?? "";
+    return status === "completed" ? db_.localeCompare(da) : da.localeCompare(db_);
+  });
 
   res.json(rows.map(formatTask));
 });
@@ -50,11 +79,38 @@ router.post("/tasks", async (req, res) => {
     return;
   }
 
-  const { name, description, assignee, dueDate } = parsed.data;
-  const dueDateStr = dueDate instanceof Date ? dueDate.toISOString().split("T")[0] : String(dueDate);
+  const { name, description, assignee, dueDate, startTime, endTime, priority, categoryId, longTerm, recurrence } = parsed.data;
+  const isLongTerm = longTerm ?? false;
+  const dueDateStr = isLongTerm || dueDate == null
+    ? null
+    : dueDate instanceof Date ? dueDate.toISOString().split("T")[0] : String(dueDate);
+  const recur = recurrence ?? "none";
+
+  const base = {
+    name,
+    description: description || null,
+    assignee: assignee ?? "",
+    startTime: startTime ?? null,
+    endTime: endTime ?? null,
+    priority: priority ?? "medium",
+    categoryId: categoryId ?? null,
+    longTerm: isLongTerm,
+    recurrence: recur,
+  };
+
+  if (!isLongTerm && dueDateStr && recur !== "none") {
+    const dates = recurrenceDates(dueDateStr, recur);
+    const inserted = await db
+      .insert(tasksTable)
+      .values(dates.map((d) => ({ ...base, dueDate: d })))
+      .returning();
+    res.status(201).json(formatTask(inserted[0]));
+    return;
+  }
+
   const [task] = await db
     .insert(tasksTable)
-    .values({ name, description: description || null, assignee, dueDate: dueDateStr })
+    .values({ ...base, dueDate: dueDateStr })
     .returning();
 
   res.status(201).json(formatTask(task));
@@ -73,12 +129,21 @@ router.post("/tasks/import", async (req, res) => {
 
   for (const t of tasks) {
     try {
-      const tDueDate = t.dueDate instanceof Date ? t.dueDate.toISOString().split("T")[0] : String(t.dueDate);
+      const tLong = t.longTerm ?? false;
+      const tDueDate = tLong || t.dueDate == null
+        ? null
+        : t.dueDate instanceof Date ? t.dueDate.toISOString().split("T")[0] : String(t.dueDate);
       await db.insert(tasksTable).values({
         name: t.name,
         description: t.description || null,
-        assignee: t.assignee,
+        assignee: t.assignee ?? "",
         dueDate: tDueDate,
+        startTime: t.startTime ?? null,
+        endTime: t.endTime ?? null,
+        priority: t.priority ?? "medium",
+        categoryId: t.categoryId ?? null,
+        longTerm: tLong,
+        recurrence: t.recurrence ?? "none",
       });
       imported++;
     } catch {
@@ -120,15 +185,25 @@ router.patch("/tasks/:id", async (req, res) => {
     return;
   }
 
+  const d = parsed.data;
   const updates: Partial<typeof tasksTable.$inferInsert> = {};
-  if (parsed.data.name !== undefined) updates.name = parsed.data.name;
-  if (parsed.data.description !== undefined) updates.description = parsed.data.description || null;
-  if (parsed.data.assignee !== undefined) updates.assignee = parsed.data.assignee;
-  if (parsed.data.dueDate !== undefined) {
-    updates.dueDate = parsed.data.dueDate instanceof Date
-      ? parsed.data.dueDate.toISOString().split("T")[0]
-      : String(parsed.data.dueDate);
+  if (d.name !== undefined) updates.name = d.name;
+  if (d.description !== undefined) updates.description = d.description || null;
+  if (d.assignee !== undefined) updates.assignee = d.assignee ?? "";
+  if (d.startTime !== undefined) updates.startTime = d.startTime || null;
+  if (d.endTime !== undefined) updates.endTime = d.endTime || null;
+  if (d.priority !== undefined) updates.priority = d.priority;
+  if (d.categoryId !== undefined) updates.categoryId = d.categoryId ?? null;
+  if (d.longTerm !== undefined) updates.longTerm = d.longTerm;
+  if (d.recurrence !== undefined) updates.recurrence = d.recurrence;
+  if (d.dueDate !== undefined) {
+    updates.dueDate = d.dueDate == null
+      ? null
+      : d.dueDate instanceof Date
+        ? d.dueDate.toISOString().split("T")[0]
+        : String(d.dueDate);
   }
+  if (updates.longTerm === true) updates.dueDate = null;
 
   const [task] = await db
     .update(tasksTable)

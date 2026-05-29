@@ -9,10 +9,12 @@ const COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 const CreateCategorySchema = z.object({
   name: z.string().min(1).max(60),
   color: z.string().regex(COLOR_RE),
+  longTerm: z.boolean().optional(),
 });
 const UpdateCategorySchema = z.object({
   name: z.string().min(1).max(60).optional(),
   color: z.string().regex(COLOR_RE).optional(),
+  longTerm: z.boolean().optional(),
 });
 
 router.get("/categories", (_req, res) => {

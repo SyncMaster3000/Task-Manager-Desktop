@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { db, tasksTable } from "@workspace/db";
-import { GetMonthlyReportQueryParams, GetYearlyReportQueryParams } from "@workspace/api-zod";
+import { GetMonthlyReportQueryParams, GetYearlyReportQueryParams, GetWeeklyReportQueryParams } from "@workspace/api-zod";
 import { sql } from "drizzle-orm";
 
 const router = Router();
@@ -16,7 +16,8 @@ function formatReportTask(task: typeof tasksTable.$inferSelect) {
     name: task.name,
     description: task.description ?? null,
     assignee: task.assignee,
-    dueDate: task.dueDate,
+    dueDate: task.dueDate ?? "",
+    categoryId: task.categoryId ?? null,
     completed: task.completed,
     completionNote: task.completionNote ?? null,
     completedAt: task.completedAt ? task.completedAt.toISOString() : null,
@@ -27,7 +28,7 @@ function calcStats(tasks: typeof tasksTable.$inferSelect[], today: string) {
   let completed = 0, inProgress = 0, overdue = 0;
   for (const t of tasks) {
     if (t.completed) completed++;
-    else if (t.dueDate < today) overdue++;
+    else if (t.dueDate && t.dueDate < today) overdue++;
     else inProgress++;
   }
   return { completed, inProgress, overdue };
@@ -44,7 +45,7 @@ router.get("/reports/stats", async (_req, res) => {
   const total = allTasks.length;
   const active = allTasks.filter((t) => !t.completed).length;
   const completedCount = allTasks.filter((t) => t.completed).length;
-  const overdue = allTasks.filter((t) => !t.completed && t.dueDate < today).length;
+  const overdue = allTasks.filter((t) => !t.completed && !!t.dueDate && t.dueDate < today).length;
   const dueToday = allTasks.filter((t) => !t.completed && t.dueDate === today).length;
   const dueTomorrow = allTasks.filter((t) => !t.completed && t.dueDate === tomorrowStr).length;
 
@@ -85,6 +86,34 @@ router.get("/reports/monthly", async (req, res) => {
   });
 });
 
+// GET /reports/weekly
+router.get("/reports/weekly", async (req, res) => {
+  const parsed = GetWeeklyReportQueryParams.safeParse({ start: req.query.start });
+  if (!parsed.success) {
+    res.status(400).json({ error: "Invalid params" });
+    return;
+  }
+  const start = parsed.data.start;
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const endDate = new Date(Date.UTC(sy, sm - 1, sd));
+  endDate.setUTCDate(endDate.getUTCDate() + 6);
+  const end = endDate.toISOString().split("T")[0];
+  const today = new Date().toISOString().split("T")[0];
+
+  const tasks = await db
+    .select()
+    .from(tasksTable)
+    .where(sql`${tasksTable.dueDate} >= ${start} AND ${tasksTable.dueDate} <= ${end}`)
+    .orderBy(tasksTable.dueDate);
+
+  res.json({
+    start,
+    end,
+    tasks: tasks.map(formatReportTask),
+    ...calcStats(tasks, today),
+  });
+});
+
 // GET /reports/yearly
 router.get("/reports/yearly", async (req, res) => {
   const parsed = GetYearlyReportQueryParams.safeParse({
@@ -106,6 +135,7 @@ router.get("/reports/yearly", async (req, res) => {
 
   const byMonth: Record<number, typeof tasks> = {};
   for (const t of tasks) {
+    if (!t.dueDate) continue;
     const m = new Date(t.dueDate + "T00:00:00").getMonth() + 1;
     if (!byMonth[m]) byMonth[m] = [];
     byMonth[m].push(t);
@@ -137,6 +167,7 @@ router.get("/reports/available-periods", async (_req, res) => {
   const monthMap = new Map<string, { year: number; month: number; label: string }>();
 
   for (const { dueDate } of tasks) {
+    if (!dueDate) continue;
     const d = new Date(dueDate + "T00:00:00");
     const y = d.getFullYear();
     const m = d.getMonth() + 1;

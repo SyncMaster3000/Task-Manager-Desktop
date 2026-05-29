@@ -35,8 +35,11 @@ function createWindow(port: number): void {
       nodeIntegration: false,
     },
     title: "Планировщик",
-    show: true,
+    show: false,
   });
+
+  mainWindow.maximize();
+  mainWindow.show();
 
   mainWindow.loadURL(`http://127.0.0.1:${port}`);
 

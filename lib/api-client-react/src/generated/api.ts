@@ -26,6 +26,7 @@ import type {
   CategoryUpdate,
   CompletionNote,
   GetMonthlyReportParams,
+  GetWeeklyReportParams,
   GetYearlyReportParams,
   HealthStatus,
   ImportResult,
@@ -36,6 +37,7 @@ import type {
   TaskInput,
   TaskStats,
   TaskUpdate,
+  WeeklyReport,
   YearlyReport
 } from './api.schemas';
 
@@ -1154,6 +1156,90 @@ export function useGetMonthlyReport<TData = Awaited<ReturnType<typeof getMonthly
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
   const queryOptions = getGetMonthlyReportQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getGetWeeklyReportUrl = (params: GetWeeklyReportParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/reports/weekly?${stringifiedParams}` : `/api/reports/weekly`
+}
+
+/**
+ * @summary Get tasks for the 7-day week starting at the given date
+ */
+export const getWeeklyReport = async (params: GetWeeklyReportParams, options?: RequestInit): Promise<WeeklyReport> => {
+
+  return customFetch<WeeklyReport>(getGetWeeklyReportUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetWeeklyReportQueryKey = (params?: GetWeeklyReportParams,) => {
+    return [
+    `/api/reports/weekly`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetWeeklyReportQueryOptions = <TData = Awaited<ReturnType<typeof getWeeklyReport>>, TError = ErrorType<unknown>>(params: GetWeeklyReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWeeklyReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetWeeklyReportQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getWeeklyReport>>> = ({ signal }) => getWeeklyReport(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getWeeklyReport>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetWeeklyReportQueryResult = NonNullable<Awaited<ReturnType<typeof getWeeklyReport>>>
+export type GetWeeklyReportQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary Get tasks for the 7-day week starting at the given date
+ */
+
+export function useGetWeeklyReport<TData = Awaited<ReturnType<typeof getWeeklyReport>>, TError = ErrorType<unknown>>(
+ params: GetWeeklyReportParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getWeeklyReport>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetWeeklyReportQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 

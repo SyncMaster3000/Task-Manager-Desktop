@@ -20,7 +20,8 @@ export const HealthCheckResponse = zod.object({
  * @summary List all tasks
  */
 export const ListTasksQueryParams = zod.object({
-  "status": zod.enum(['all', 'active', 'completed']).optional().describe('Filter by status')
+  "status": zod.enum(['all', 'active', 'completed']).optional().describe('Filter by status'),
+  "scope": zod.enum(['all', 'regular', 'longterm']).optional().describe('Filter by task scope (regular = dated tasks, longterm = long-term tasks)')
 })
 
 export const ListTasksResponseItem = zod.object({
@@ -28,11 +29,13 @@ export const ListTasksResponseItem = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish(),
   "assignee": zod.string(),
-  "dueDate": zod.coerce.date(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -47,16 +50,17 @@ export const ListTasksResponse = zod.array(ListTasksResponseItem)
 
 
 
-
 export const CreateTaskBody = zod.object({
   "name": zod.string().min(1),
   "description": zod.string().optional(),
-  "assignee": zod.string().min(1),
-  "dueDate": zod.coerce.date(),
+  "assignee": zod.string().optional(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
-  "categoryId": zod.number().nullish()
+  "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean().optional(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).optional()
 })
 
 
@@ -72,11 +76,13 @@ export const GetTaskResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish(),
   "assignee": zod.string(),
-  "dueDate": zod.coerce.date(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -94,16 +100,17 @@ export const UpdateTaskParams = zod.object({
 
 
 
-
 export const UpdateTaskBody = zod.object({
   "name": zod.string().min(1).optional(),
   "description": zod.string().optional(),
-  "assignee": zod.string().min(1).optional(),
-  "dueDate": zod.coerce.date().optional(),
+  "assignee": zod.string().optional(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
-  "categoryId": zod.number().nullish()
+  "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean().optional(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).optional()
 })
 
 export const UpdateTaskResponse = zod.object({
@@ -111,11 +118,13 @@ export const UpdateTaskResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish(),
   "assignee": zod.string(),
-  "dueDate": zod.coerce.date(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -139,7 +148,7 @@ export const CompleteTaskParams = zod.object({
 })
 
 export const CompleteTaskBody = zod.object({
-  "note": zod.string()
+  "note": zod.string().optional()
 })
 
 export const CompleteTaskResponse = zod.object({
@@ -147,11 +156,13 @@ export const CompleteTaskResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish(),
   "assignee": zod.string(),
-  "dueDate": zod.coerce.date(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -171,11 +182,13 @@ export const ReopenTaskResponse = zod.object({
   "name": zod.string(),
   "description": zod.string().nullish(),
   "assignee": zod.string(),
-  "dueDate": zod.coerce.date(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().nullish(),
   "endTime": zod.string().nullish(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
   "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish(),
@@ -189,17 +202,18 @@ export const ReopenTaskResponse = zod.object({
 
 
 
-
 export const ImportTasksBody = zod.object({
   "tasks": zod.array(zod.object({
   "name": zod.string().min(1),
   "description": zod.string().optional(),
-  "assignee": zod.string().min(1),
-  "dueDate": zod.coerce.date(),
+  "assignee": zod.string().optional(),
+  "dueDate": zod.coerce.date().nullish(),
   "startTime": zod.string().optional(),
   "endTime": zod.string().optional(),
   "priority": zod.enum(['low', 'medium', 'high']).optional(),
-  "categoryId": zod.number().nullish()
+  "categoryId": zod.number().nullish(),
+  "longTerm": zod.boolean().optional(),
+  "recurrence": zod.enum(['none', 'daily', 'weekly', 'monthly', 'yearly']).optional()
 }))
 })
 
@@ -216,6 +230,7 @@ export const ListCategoriesResponseItem = zod.object({
   "id": zod.number(),
   "name": zod.string(),
   "color": zod.string(),
+  "longTerm": zod.boolean(),
   "createdAt": zod.string()
 })
 export const ListCategoriesResponse = zod.array(ListCategoriesResponseItem)
@@ -229,7 +244,8 @@ export const ListCategoriesResponse = zod.array(ListCategoriesResponseItem)
 
 export const CreateCategoryBody = zod.object({
   "name": zod.string().min(1),
-  "color": zod.string()
+  "color": zod.string(),
+  "longTerm": zod.boolean().optional()
 })
 
 
@@ -245,13 +261,15 @@ export const UpdateCategoryParams = zod.object({
 
 export const UpdateCategoryBody = zod.object({
   "name": zod.string().min(1).optional(),
-  "color": zod.string().optional()
+  "color": zod.string().optional(),
+  "longTerm": zod.boolean().optional()
 })
 
 export const UpdateCategoryResponse = zod.object({
   "id": zod.number(),
   "name": zod.string(),
   "color": zod.string(),
+  "longTerm": zod.boolean(),
   "createdAt": zod.string()
 })
 
@@ -295,6 +313,37 @@ export const GetMonthlyReportResponse = zod.object({
   "description": zod.string().nullish(),
   "assignee": zod.string(),
   "dueDate": zod.string(),
+  "categoryId": zod.number().nullish(),
+  "completed": zod.boolean(),
+  "completionNote": zod.string().nullish(),
+  "completedAt": zod.string().nullish()
+})),
+  "completed": zod.number(),
+  "inProgress": zod.number(),
+  "overdue": zod.number()
+})
+
+
+/**
+ * @summary Get tasks for the 7-day week starting at the given date
+ */
+export const getWeeklyReportQueryStartRegExp = new RegExp('^\\d{4}-\\d{2}-\\d{2}$');
+
+
+export const GetWeeklyReportQueryParams = zod.object({
+  "start": zod.coerce.string().regex(getWeeklyReportQueryStartRegExp).describe('Start date of the week (yyyy-mm-dd)')
+})
+
+export const GetWeeklyReportResponse = zod.object({
+  "start": zod.string(),
+  "end": zod.string(),
+  "tasks": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string(),
+  "description": zod.string().nullish(),
+  "assignee": zod.string(),
+  "dueDate": zod.string(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish()
@@ -324,6 +373,7 @@ export const GetYearlyReportResponse = zod.object({
   "description": zod.string().nullish(),
   "assignee": zod.string(),
   "dueDate": zod.string(),
+  "categoryId": zod.number().nullish(),
   "completed": zod.boolean(),
   "completionNote": zod.string().nullish(),
   "completedAt": zod.string().nullish()

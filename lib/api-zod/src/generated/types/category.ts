@@ -10,5 +10,6 @@ export interface Category {
   id: number;
   name: string;
   color: string;
+  longTerm: boolean;
   createdAt: string;
 }

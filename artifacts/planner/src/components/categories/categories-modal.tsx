@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useListCategories, useCreateCategory, useUpdateCategory, useDeleteCategory,
@@ -29,9 +30,11 @@ export default function CategoriesModal({ isOpen, onClose }: Props) {
 
   const [newName, setNewName] = useState("");
   const [newColor, setNewColor] = useState(PALETTE[10]);
+  const [newLongTerm, setNewLongTerm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editColor, setEditColor] = useState("");
+  const [editLongTerm, setEditLongTerm] = useState(false);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: getListCategoriesQueryKey() });
@@ -41,19 +44,19 @@ export default function CategoriesModal({ isOpen, onClose }: Props) {
   const handleCreate = () => {
     const name = newName.trim();
     if (!name) { toast({ title: "Введите название", variant: "destructive" }); return; }
-    create.mutate({ data: { name, color: newColor } }, {
-      onSuccess: () => { invalidate(); setNewName(""); toast({ title: "Категория создана" }); },
+    create.mutate({ data: { name, color: newColor, longTerm: newLongTerm } }, {
+      onSuccess: () => { invalidate(); setNewName(""); setNewLongTerm(false); toast({ title: "Категория создана" }); },
       onError: () => toast({ title: "Ошибка", variant: "destructive" }),
     });
   };
 
-  const startEdit = (c: Category) => { setEditingId(c.id); setEditName(c.name); setEditColor(c.color); };
-  const cancelEdit = () => { setEditingId(null); setEditName(""); setEditColor(""); };
+  const startEdit = (c: Category) => { setEditingId(c.id); setEditName(c.name); setEditColor(c.color); setEditLongTerm(c.longTerm ?? false); };
+  const cancelEdit = () => { setEditingId(null); setEditName(""); setEditColor(""); setEditLongTerm(false); };
   const saveEdit = () => {
     if (editingId === null) return;
     const name = editName.trim();
     if (!name) { toast({ title: "Название не может быть пустым", variant: "destructive" }); return; }
-    update.mutate({ id: editingId, data: { name, color: editColor } }, {
+    update.mutate({ id: editingId, data: { name, color: editColor, longTerm: editLongTerm } }, {
       onSuccess: () => { invalidate(); cancelEdit(); toast({ title: "Сохранено" }); },
       onError: () => toast({ title: "Ошибка", variant: "destructive" }),
     });
@@ -80,6 +83,10 @@ export default function CategoriesModal({ isOpen, onClose }: Props) {
             <Button onClick={handleCreate} disabled={create.isPending}><Plus className="w-4 h-4 mr-1" />Создать</Button>
           </div>
           <ColorPalette value={newColor} onChange={setNewColor} />
+          <label className="flex items-center gap-2 mt-2 text-sm cursor-pointer">
+            <Checkbox checked={newLongTerm} onCheckedChange={(v) => setNewLongTerm(v === true)} />
+            Долгосрочная категория
+          </label>
         </div>
 
         {/* List */}
@@ -93,6 +100,10 @@ export default function CategoriesModal({ isOpen, onClose }: Props) {
                 <div className="flex-1 space-y-2">
                   <Input value={editName} onChange={(e) => setEditName(e.target.value)} className="h-8" />
                   <ColorPalette value={editColor} onChange={setEditColor} />
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <Checkbox checked={editLongTerm} onCheckedChange={(v) => setEditLongTerm(v === true)} />
+                    Долгосрочная категория
+                  </label>
                   <div className="flex gap-1.5">
                     <Button size="sm" onClick={saveEdit} disabled={update.isPending}><Check className="w-3.5 h-3.5 mr-1" />Сохранить</Button>
                     <Button size="sm" variant="ghost" onClick={cancelEdit}><X className="w-3.5 h-3.5 mr-1" />Отмена</Button>
@@ -101,7 +112,10 @@ export default function CategoriesModal({ isOpen, onClose }: Props) {
               ) : (
                 <>
                   <span className="w-5 h-5 rounded-full border shadow-sm shrink-0" style={{ backgroundColor: c.color }} />
-                  <span className="flex-1 font-medium text-sm">{c.name}</span>
+                  <span className="flex-1 font-medium text-sm flex items-center gap-2">
+                    {c.name}
+                    {c.longTerm && <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-primary/10 text-primary">Долгосрочная</span>}
+                  </span>
                   <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => startEdit(c)}><Pencil className="w-3.5 h-3.5" /></Button>
                   <Button variant="ghost" size="icon" className="h-7 w-7 text-red-600 hover:text-red-700" onClick={() => handleDelete(c.id, c.name)}><Trash2 className="w-3.5 h-3.5" /></Button>
                 </>

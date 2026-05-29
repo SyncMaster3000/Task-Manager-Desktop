@@ -7,5 +7,5 @@
  */
 
 export interface CompletionNote {
-  note: string;
+  note?: string;
 }

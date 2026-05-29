@@ -5,6 +5,7 @@
  * Task Planner API
  * OpenAPI spec version: 0.1.0
  */
+import type { ListTasksScope } from './listTasksScope';
 import type { ListTasksStatus } from './listTasksStatus';
 
 export type ListTasksParams = {
@@ -12,4 +13,8 @@ export type ListTasksParams = {
  * Filter by status
  */
 status?: ListTasksStatus;
+/**
+ * Filter by task scope (regular = dated tasks, longterm = long-term tasks)
+ */
+scope?: ListTasksScope;
 };

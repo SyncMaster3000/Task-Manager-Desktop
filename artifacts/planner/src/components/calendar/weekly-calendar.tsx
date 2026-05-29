@@ -32,6 +32,7 @@ function minutesToTime(m: number): string {
 
 export function getTaskColor(task: Task): string {
   try {
+    if (!task.dueDate) return "bg-slate-400 border-slate-500 text-white";
     const diff = differenceInCalendarDays(parseISO(task.dueDate), startOfDay(new Date()));
     const p = task.priority ?? "medium";
     if (diff < 0) return "bg-red-500 border-red-600 text-white";
@@ -233,7 +234,7 @@ function YearView({ currentDate, tasks, onEdit, onMonthClick }: { currentDate: D
           const cells: (Date | null)[] = Array(offset).fill(null);
           for (let d = 1; d <= daysInMonth; d++) cells.push(addDays(firstDay, d - 1));
           while (cells.length % 7 !== 0) cells.push(null);
-          const monthTasks = tasks.filter(t => { try { const d = parseISO(t.dueDate); return getMonth(d) === getMonth(month) && getYear(d) === year; } catch { return false; } });
+          const monthTasks = tasks.filter(t => { try { if (!t.dueDate) return false; const d = parseISO(t.dueDate); return getMonth(d) === getMonth(month) && getYear(d) === year; } catch { return false; } });
 
           return (
             <div key={month.toISOString()} className="border rounded-lg overflow-hidden bg-card">
@@ -250,7 +251,7 @@ function YearView({ currentDate, tasks, onEdit, onMonthClick }: { currentDate: D
                 <div className="grid grid-cols-7 gap-px">
                   {cells.map((day, i) => {
                     if (!day) return <div key={`e-${i}`} />;
-                    const dayTasks = tasks.filter(t => { try { return isSameDay(parseISO(t.dueDate), day); } catch { return false; } });
+                    const dayTasks = tasks.filter(t => { try { if (!t.dueDate) return false; return isSameDay(parseISO(t.dueDate), day); } catch { return false; } });
                     const isNow = isToday(day);
                     const topColor = dayTasks.length > 0 ? getTaskColor(dayTasks[0]) : "";
                     return (
@@ -379,7 +380,7 @@ export default function WeeklyCalendar({ tasks, categories, onEdit, onCreate }: 
   })();
 
   const getTasksForDay = useCallback((day: Date) =>
-    tasks.filter(t => { try { return isSameDay(parseISO(t.dueDate), day); } catch { return false; } }),
+    tasks.filter(t => { try { if (!t.dueDate) return false; return isSameDay(parseISO(t.dueDate), day); } catch { return false; } }),
   [tasks]);
 
   const handleDragStart = (task: Task) => { dragTaskRef.current = task; setDraggingId(task.id); dropDataRef.current = null; };

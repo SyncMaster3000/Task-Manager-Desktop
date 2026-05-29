@@ -13,6 +13,8 @@ export interface ReportTask {
   description?: string | null;
   assignee: string;
   dueDate: string;
+  /** @nullable */
+  categoryId?: number | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;

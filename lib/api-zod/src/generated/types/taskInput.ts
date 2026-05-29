@@ -6,17 +6,20 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TaskInputPriority } from './taskInputPriority';
+import type { TaskInputRecurrence } from './taskInputRecurrence';
 
 export interface TaskInput {
   /** @minLength 1 */
   name: string;
   description?: string;
-  /** @minLength 1 */
-  assignee: string;
-  dueDate: Date;
+  assignee?: string;
+  /** @nullable */
+  dueDate?: Date | null;
   startTime?: string;
   endTime?: string;
   priority?: TaskInputPriority;
   /** @nullable */
   categoryId?: number | null;
+  longTerm?: boolean;
+  recurrence?: TaskInputRecurrence;
 }

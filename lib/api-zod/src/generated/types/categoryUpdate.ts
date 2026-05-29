@@ -10,4 +10,5 @@ export interface CategoryUpdate {
   /** @minLength 1 */
   name?: string;
   color?: string;
+  longTerm?: boolean;
 }

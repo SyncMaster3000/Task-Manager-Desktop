@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 
 const formSchema = z.object({
-  note: z.string().min(1, "Пожалуйста, опишите, что было сделано"),
+  note: z.string().optional(),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -44,7 +44,7 @@ export default function TaskCompleteModal({ isOpen, onClose, task }: TaskComplet
   const onSubmit = (values: FormValues) => {
     if (!task) return;
     
-    completeTask.mutate({ id: task.id, data: { note: values.note } }, {
+    completeTask.mutate({ id: task.id, data: { note: values.note?.trim() || undefined } }, {
       onSuccess: () => {
         queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
         queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() });
@@ -71,7 +71,7 @@ export default function TaskCompleteModal({ isOpen, onClose, task }: TaskComplet
               name="note"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Что было сделано?</FormLabel>
+                  <FormLabel>Что было сделано? (необязательно)</FormLabel>
                   <FormControl>
                     <Textarea 
                       placeholder="Краткое описание результата выполнения..." 

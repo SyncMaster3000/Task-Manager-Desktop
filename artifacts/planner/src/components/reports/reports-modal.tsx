@@ -2,10 +2,11 @@ import React, { useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { useGetAvailablePeriods, useGetMonthlyReport, useGetYearlyReport, getGetMonthlyReportQueryKey, getGetYearlyReportQueryKey } from "@workspace/api-client-react";
-import { format, parseISO } from "date-fns";
+import { useGetAvailablePeriods, useGetMonthlyReport, useGetYearlyReport, useGetWeeklyReport, getGetMonthlyReportQueryKey, getGetYearlyReportQueryKey, getGetWeeklyReportQueryKey, useListCategories, getListCategoriesQueryKey } from "@workspace/api-client-react";
+import { format, parseISO, startOfWeek, addWeeks, addDays } from "date-fns";
 import { ru } from "date-fns/locale";
 import ExcelJS from "exceljs";
 import { Document, Packer, Paragraph, TextRun, Table as DocxTable, TableRow as DocxTableRow, TableCell as DocxTableCell, WidthType, BorderStyle, HeadingLevel, AlignmentType, ShadingType } from "docx";
@@ -16,11 +17,32 @@ interface ReportsModalProps { isOpen: boolean; onClose: () => void; }
 
 const MONTH_NAMES_RU = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
 
+type ReportType = "weekly" | "monthly" | "yearly";
+
 export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
-  const [reportType, setReportType] = useState<"monthly" | "yearly">("monthly");
+  const [reportType, setReportType] = useState<ReportType>("monthly");
   const [selectedPeriod, setSelectedPeriod] = useState<string>("");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<number>>(new Set());
+  const [onlySelected, setOnlySelected] = useState(false);
 
   const { data: periods } = useGetAvailablePeriods({ query: { enabled: isOpen, queryKey: ["getAvailablePeriods"] } });
+  const { data: categories } = useListCategories({ query: { enabled: isOpen, queryKey: getListCategoriesQueryKey() } });
+
+  // Week options: last 12 weeks starting Monday
+  const weekOptions = React.useMemo(() => {
+    const opts: { value: string; label: string }[] = [];
+    const thisMonday = startOfWeek(new Date(), { weekStartsOn: 1 });
+    for (let i = 0; i < 12; i++) {
+      const ws = addWeeks(thisMonday, -i);
+      const we = addDays(ws, 6);
+      opts.push({
+        value: format(ws, "yyyy-MM-dd"),
+        label: `${format(ws, "d MMM", { locale: ru })} — ${format(we, "d MMM yyyy", { locale: ru })}`,
+      });
+    }
+    return opts;
+  }, []);
 
   const [yearStr, monthStr] = selectedPeriod.split("-");
   const year = yearStr ? parseInt(yearStr) : undefined;
@@ -34,28 +56,65 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
     { year: year! },
     { query: { enabled: isOpen && reportType === "yearly" && !!year, queryKey: getGetYearlyReportQueryKey({ year: year! }) } }
   );
+  const { data: weeklyReport, isLoading: isLoadingWeekly } = useGetWeeklyReport(
+    { start: selectedPeriod },
+    { query: { enabled: isOpen && reportType === "weekly" && !!selectedPeriod, queryKey: getGetWeeklyReportQueryKey({ start: selectedPeriod }) } }
+  );
 
   React.useEffect(() => {
-    if (periods && !selectedPeriod) {
-      if (reportType === "monthly" && periods.months.length > 0) {
+    if (!selectedPeriod) {
+      if (reportType === "weekly" && weekOptions.length > 0) {
+        setSelectedPeriod(weekOptions[0].value);
+      } else if (periods && reportType === "monthly" && periods.months.length > 0) {
         setSelectedPeriod(`${periods.months[0].year}-${periods.months[0].month}`);
-      } else if (reportType === "yearly" && periods.years.length > 0) {
+      } else if (periods && reportType === "yearly" && periods.years.length > 0) {
         setSelectedPeriod(`${periods.years[0]}`);
       }
     }
-  }, [periods, reportType, selectedPeriod]);
+  }, [periods, reportType, selectedPeriod, weekOptions]);
 
-  const handleReportTypeChange = (val: "monthly" | "yearly") => { setReportType(val); setSelectedPeriod(""); };
+  const handleReportTypeChange = (val: ReportType) => { setReportType(val); setSelectedPeriod(""); setSelectedTaskIds(new Set()); setOnlySelected(false); };
+
+  const todayStr = format(new Date(), "yyyy-MM-dd");
+  type RTask = { id: number; name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null; description?: string | null; categoryId?: number | null };
+  const filterTasks = <T extends RTask>(tasks: T[]): T[] => {
+    let result = tasks;
+    if (categoryFilter !== "all") {
+      const cid = parseInt(categoryFilter);
+      result = result.filter((t) => t.categoryId === cid);
+    }
+    if (onlySelected && selectedTaskIds.size > 0) {
+      result = result.filter((t) => selectedTaskIds.has(t.id));
+    }
+    return result;
+  };
+  const toggleTaskSelect = (id: number) => {
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  };
+
+  // ── Flat task list + filtered stats ─────────────────────────────────────────
+  const allTasks: RTask[] = (() => {
+    if (reportType === "monthly") return monthlyReport?.tasks ?? [];
+    if (reportType === "weekly") return weeklyReport?.tasks ?? [];
+    if (reportType === "yearly" && yearlyReport) return yearlyReport.months.flatMap((m) => m.tasks);
+    return [];
+  })();
+  const filteredAll = filterTasks(allTasks);
 
   // ── Summary data ────────────────────────────────────────────────────────────
   const summaryStats = (() => {
-    if (reportType === "monthly" && monthlyReport) return { completed: monthlyReport.completed, active: monthlyReport.inProgress, overdue: monthlyReport.overdue, title: `Отчёт за ${monthlyReport.monthName} ${monthlyReport.year}` };
-    if (reportType === "yearly" && yearlyReport) return {
-      completed: yearlyReport.months.reduce((s, m) => s + m.completed, 0),
-      active: yearlyReport.months.reduce((s, m) => s + m.inProgress, 0),
-      overdue: yearlyReport.months.reduce((s, m) => s + m.overdue, 0),
-      title: `Отчёт за ${yearlyReport.year} год`,
+    const stats = {
+      completed: filteredAll.filter((t) => t.completed).length,
+      active: filteredAll.filter((t) => !t.completed).length,
+      overdue: filteredAll.filter((t) => !t.completed && t.dueDate < todayStr).length,
     };
+    if (reportType === "monthly" && monthlyReport) return { ...stats, title: `Отчёт за ${monthlyReport.monthName} ${monthlyReport.year}` };
+    if (reportType === "weekly" && weeklyReport) return { ...stats, title: `Отчёт за неделю ${format(parseISO(weeklyReport.start), "d MMM", { locale: ru })} — ${format(parseISO(weeklyReport.end), "d MMM yyyy", { locale: ru })}` };
+    if (reportType === "yearly" && yearlyReport) return { ...stats, title: `Отчёт за ${yearlyReport.year} год` };
     return null;
   })();
 
@@ -137,7 +196,13 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
       ws.columns = COLUMNS.map((c) => ({ width: c.width }));
       addTitleBlock(ws, summaryStats.title, summaryStats);
       ws.getRow(3).height = 8;
-      addTaskTable(ws, monthlyReport.tasks, 4);
+      addTaskTable(ws, filterTasks(monthlyReport.tasks), 4);
+    } else if (reportType === "weekly" && weeklyReport) {
+      const ws = wb.addWorksheet("Отчёт", { views: [{ state: "frozen", ySplit: 4 }] });
+      ws.columns = COLUMNS.map((c) => ({ width: c.width }));
+      addTitleBlock(ws, summaryStats.title, summaryStats);
+      ws.getRow(3).height = 8;
+      addTaskTable(ws, filterTasks(weeklyReport.tasks), 4);
     } else if (reportType === "yearly" && yearlyReport) {
       // Summary sheet
       const ws = wb.addWorksheet("Годовой отчёт");
@@ -145,28 +210,32 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
       addTitleBlock(ws, summaryStats.title, summaryStats);
       let cursor = 4;
       for (const m of yearlyReport.months) {
-        if (m.tasks.length === 0) continue;
+        const mt = filterTasks(m.tasks);
+        if (mt.length === 0) continue;
+        const mStats = { completed: mt.filter((t) => t.completed).length, active: mt.filter((t) => !t.completed).length, overdue: mt.filter((t) => !t.completed && t.dueDate < todayStr).length };
         ws.mergeCells(cursor, 1, cursor, COLUMNS.length);
         const hdr = ws.getCell(cursor, 1);
-        hdr.value = `${m.monthName} ${m.year}  ·  Задач: ${m.tasks.length}  ·  Выполнено: ${m.completed}  ·  В работе: ${m.inProgress}${m.overdue > 0 ? `  ·  Просрочено: ${m.overdue}` : ""}`;
+        hdr.value = `${m.monthName} ${m.year}  ·  Задач: ${mt.length}  ·  Выполнено: ${mStats.completed}  ·  В работе: ${mStats.active}${mStats.overdue > 0 ? `  ·  Просрочено: ${mStats.overdue}` : ""}`;
         hdr.font = { bold: true, size: 12, color: { argb: "FFFFFFFF" } };
         hdr.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E40AF" } };
         hdr.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
         ws.getRow(cursor).height = 22;
         cursor++;
-        cursor = addTaskTable(ws, m.tasks, cursor);
+        cursor = addTaskTable(ws, mt, cursor);
         cursor++;
       }
 
       // Per-month sheets
       for (const m of yearlyReport.months) {
-        if (m.tasks.length === 0) continue;
+        const mt = filterTasks(m.tasks);
+        if (mt.length === 0) continue;
+        const mStats = { completed: mt.filter((t) => t.completed).length, active: mt.filter((t) => !t.completed).length, overdue: mt.filter((t) => !t.completed && t.dueDate < todayStr).length };
         const sheetName = `${m.monthName} ${m.year}`.substring(0, 31);
         const ws2 = wb.addWorksheet(sheetName, { views: [{ state: "frozen", ySplit: 4 }] });
         ws2.columns = COLUMNS.map((c) => ({ width: c.width }));
-        addTitleBlock(ws2, `${m.monthName} ${m.year}`, { completed: m.completed, active: m.inProgress, overdue: m.overdue });
+        addTitleBlock(ws2, `${m.monthName} ${m.year}`, mStats);
         ws2.getRow(3).height = 8;
-        addTaskTable(ws2, m.tasks, 4);
+        addTaskTable(ws2, mt, 4);
       }
     }
 
@@ -219,14 +288,18 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
     ];
 
     if (reportType === "monthly" && monthlyReport) {
-      children.push(makeTable(monthlyReport.tasks));
+      children.push(makeTable(filterTasks(monthlyReport.tasks)));
+    } else if (reportType === "weekly" && weeklyReport) {
+      children.push(makeTable(filterTasks(weeklyReport.tasks)));
     } else if (reportType === "yearly" && yearlyReport) {
       for (const m of yearlyReport.months) {
-        if (m.tasks.length === 0) continue;
+        const mt = filterTasks(m.tasks);
+        if (mt.length === 0) continue;
+        const mStats = { completed: mt.filter((t) => t.completed).length, active: mt.filter((t) => !t.completed).length, overdue: mt.filter((t) => !t.completed && t.dueDate < todayStr).length };
         children.push(new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun({ text: `${m.monthName} ${m.year}`, bold: true, color: "1E40AF" })] }));
-        children.push(new Paragraph({ children: [new TextRun({ text: `Задач: ${m.tasks.length}  ·  Выполнено: ${m.completed}  ·  В работе: ${m.inProgress}${m.overdue > 0 ? `  ·  Просрочено: ${m.overdue}` : ""}`, color: "475569", italics: true })] }));
+        children.push(new Paragraph({ children: [new TextRun({ text: `Задач: ${mt.length}  ·  Выполнено: ${mStats.completed}  ·  В работе: ${mStats.active}${mStats.overdue > 0 ? `  ·  Просрочено: ${mStats.overdue}` : ""}`, color: "475569", italics: true })] }));
         children.push(new Paragraph({ children: [new TextRun({ text: "" })] }));
-        children.push(makeTable(m.tasks));
+        children.push(makeTable(mt));
         children.push(new Paragraph({ children: [new TextRun({ text: "" })] }));
       }
     }
@@ -239,25 +312,28 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
     saveAs(blob, `${summaryStats.title}.docx`);
   };
 
-  const isLoading = (isLoadingMonthly && reportType === "monthly") || (isLoadingYearly && reportType === "yearly");
+  const isLoading = (isLoadingMonthly && reportType === "monthly") || (isLoadingYearly && reportType === "yearly") || (isLoadingWeekly && reportType === "weekly");
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="sm:max-w-[960px] h-[90vh] flex flex-col">
         <DialogHeader><DialogTitle>Отчёты</DialogTitle></DialogHeader>
 
-        <div className="flex gap-4 items-center mb-4 no-print">
-          <Select value={reportType} onValueChange={handleReportTypeChange}>
-            <SelectTrigger className="w-[200px]"><SelectValue placeholder="Тип отчёта" /></SelectTrigger>
+        <div className="flex gap-3 items-center mb-4 no-print flex-wrap">
+          <Select value={reportType} onValueChange={(v) => handleReportTypeChange(v as ReportType)}>
+            <SelectTrigger className="w-[170px]"><SelectValue placeholder="Тип отчёта" /></SelectTrigger>
             <SelectContent>
+              <SelectItem value="weekly">По неделе</SelectItem>
               <SelectItem value="monthly">По месяцу</SelectItem>
               <SelectItem value="yearly">Годовой отчёт</SelectItem>
             </SelectContent>
           </Select>
           <Select value={selectedPeriod} onValueChange={setSelectedPeriod}>
-            <SelectTrigger className="w-[200px]"><SelectValue placeholder="Выберите период" /></SelectTrigger>
+            <SelectTrigger className="w-[210px]"><SelectValue placeholder="Выберите период" /></SelectTrigger>
             <SelectContent>
-              {reportType === "monthly" ? (
+              {reportType === "weekly" ? (
+                weekOptions.map(w => <SelectItem key={w.value} value={w.value}>{w.label}</SelectItem>)
+              ) : reportType === "monthly" ? (
                 periods?.months.map(m => (
                   <SelectItem key={`${m.year}-${m.month}`} value={`${m.year}-${m.month}`}>{m.label}</SelectItem>
                 ))
@@ -266,6 +342,17 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
               )}
             </SelectContent>
           </Select>
+          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+            <SelectTrigger className="w-[190px]"><SelectValue placeholder="Категория" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Все категории</SelectItem>
+              {categories?.map(c => <SelectItem key={c.id} value={c.id.toString()}>{c.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <label className="flex items-center gap-2 text-sm cursor-pointer select-none">
+            <Checkbox checked={onlySelected} onCheckedChange={(v) => setOnlySelected(!!v)} disabled={selectedTaskIds.size === 0} />
+            Только выбранные{selectedTaskIds.size > 0 ? ` (${selectedTaskIds.size})` : ""}
+          </label>
         </div>
 
         <div className="flex-1 overflow-hidden border rounded-md relative bg-white dark:bg-card text-black dark:text-foreground print-area" id="print-area">
@@ -283,29 +370,40 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
 
                 {/* Monthly report: single table */}
                 {reportType === "monthly" && monthlyReport && (
-                  <ReportTable tasks={monthlyReport.tasks} />
+                  <ReportTable tasks={filterTasks(monthlyReport.tasks)} selectedIds={selectedTaskIds} onToggle={toggleTaskSelect} />
+                )}
+
+                {/* Weekly report: single table */}
+                {reportType === "weekly" && weeklyReport && (
+                  <ReportTable tasks={filterTasks(weeklyReport.tasks)} selectedIds={selectedTaskIds} onToggle={toggleTaskSelect} />
                 )}
 
                 {/* Yearly report: grouped by month */}
-                {reportType === "yearly" && yearlyReport && (
+                {reportType === "yearly" && yearlyReport && (() => {
+                  const monthsView = yearlyReport.months.map(m => ({ m, mt: filterTasks(m.tasks) })).filter(x => x.mt.length > 0);
+                  return (
                   <div className="space-y-8">
-                    {yearlyReport.months.filter(m => m.tasks.length > 0).map(m => (
+                    {monthsView.map(({ m, mt }) => {
+                      const mStats = { completed: mt.filter(t => t.completed).length, active: mt.filter(t => !t.completed).length, overdue: mt.filter(t => !t.completed && t.dueDate < todayStr).length };
+                      return (
                       <div key={`${m.year}-${m.month}`}>
                         <div className="flex items-baseline gap-3 mb-3 pb-1 border-b-2 border-primary/30">
                           <h3 className="text-base font-bold text-foreground capitalize">{m.monthName} {m.year}</h3>
                           <span className="text-xs text-muted-foreground">
-                            {m.tasks.length} задач · Выполнено: {m.completed} · В работе: {m.inProgress}
-                            {m.overdue > 0 && <span className="text-red-500"> · Просрочено: {m.overdue}</span>}
+                            {mt.length} задач · Выполнено: {mStats.completed} · В работе: {mStats.active}
+                            {mStats.overdue > 0 && <span className="text-red-500"> · Просрочено: {mStats.overdue}</span>}
                           </span>
                         </div>
-                        <ReportTable tasks={m.tasks} />
+                        <ReportTable tasks={mt} selectedIds={selectedTaskIds} onToggle={toggleTaskSelect} />
                       </div>
-                    ))}
-                    {yearlyReport.months.every(m => m.tasks.length === 0) && (
+                      );
+                    })}
+                    {monthsView.length === 0 && (
                       <p className="text-center text-muted-foreground py-12">Нет задач за {yearlyReport.year} год</p>
                     )}
                   </div>
-                )}
+                  );
+                })()}
 
                 <div className="flex justify-between items-end mt-16 pt-8">
                   <p className="mb-2">Дата: {format(new Date(), "dd.MM.yyyy")}</p>
@@ -344,11 +442,12 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
 }
 
 // ── Reusable table component ───────────────────────────────────────────────────
-function ReportTable({ tasks }: { tasks: Array<{ id: number; name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null; description?: string | null }> }) {
+function ReportTable({ tasks, selectedIds, onToggle }: { tasks: Array<{ id: number; name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null; description?: string | null }>; selectedIds?: Set<number>; onToggle?: (id: number) => void }) {
   return (
     <Table className="mb-4 print-table">
       <TableHeader>
         <TableRow>
+          {onToggle && <TableHead className="w-10 border-x text-center text-black no-print"></TableHead>}
           <TableHead className="w-12 border-x text-center text-black">#</TableHead>
           <TableHead className="border-x text-black">Задача</TableHead>
           <TableHead className="border-x text-black">Исполнитель</TableHead>
@@ -360,6 +459,11 @@ function ReportTable({ tasks }: { tasks: Array<{ id: number; name: string; assig
       <TableBody>
         {tasks.map((task, i) => (
           <TableRow key={task.id}>
+            {onToggle && (
+              <TableCell className="text-center border-x no-print">
+                <Checkbox checked={selectedIds?.has(task.id) ?? false} onCheckedChange={() => onToggle(task.id)} />
+              </TableCell>
+            )}
             <TableCell className="text-center border-x">{i + 1}</TableCell>
             <TableCell className="border-x font-medium">{task.name}</TableCell>
             <TableCell className="border-x">{task.assignee}</TableCell>

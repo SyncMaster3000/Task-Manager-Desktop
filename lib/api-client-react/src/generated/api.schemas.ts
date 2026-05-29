@@ -18,13 +18,25 @@ export const TaskPriority = {
   high: 'high',
 } as const;
 
+export type TaskRecurrence = typeof TaskRecurrence[keyof typeof TaskRecurrence];
+
+
+export const TaskRecurrence = {
+  none: 'none',
+  daily: 'daily',
+  weekly: 'weekly',
+  monthly: 'monthly',
+  yearly: 'yearly',
+} as const;
+
 export interface Task {
   id: number;
   name: string;
   /** @nullable */
   description?: string | null;
   assignee: string;
-  dueDate: string;
+  /** @nullable */
+  dueDate?: string | null;
   /** @nullable */
   startTime?: string | null;
   /** @nullable */
@@ -32,6 +44,8 @@ export interface Task {
   priority?: TaskPriority;
   /** @nullable */
   categoryId?: number | null;
+  longTerm: boolean;
+  recurrence: TaskRecurrence;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;
@@ -49,18 +63,31 @@ export const TaskInputPriority = {
   high: 'high',
 } as const;
 
+export type TaskInputRecurrence = typeof TaskInputRecurrence[keyof typeof TaskInputRecurrence];
+
+
+export const TaskInputRecurrence = {
+  none: 'none',
+  daily: 'daily',
+  weekly: 'weekly',
+  monthly: 'monthly',
+  yearly: 'yearly',
+} as const;
+
 export interface TaskInput {
   /** @minLength 1 */
   name: string;
   description?: string;
-  /** @minLength 1 */
-  assignee: string;
-  dueDate: string;
+  assignee?: string;
+  /** @nullable */
+  dueDate?: string | null;
   startTime?: string;
   endTime?: string;
   priority?: TaskInputPriority;
   /** @nullable */
   categoryId?: number | null;
+  longTerm?: boolean;
+  recurrence?: TaskInputRecurrence;
 }
 
 export type TaskUpdatePriority = typeof TaskUpdatePriority[keyof typeof TaskUpdatePriority];
@@ -72,24 +99,38 @@ export const TaskUpdatePriority = {
   high: 'high',
 } as const;
 
+export type TaskUpdateRecurrence = typeof TaskUpdateRecurrence[keyof typeof TaskUpdateRecurrence];
+
+
+export const TaskUpdateRecurrence = {
+  none: 'none',
+  daily: 'daily',
+  weekly: 'weekly',
+  monthly: 'monthly',
+  yearly: 'yearly',
+} as const;
+
 export interface TaskUpdate {
   /** @minLength 1 */
   name?: string;
   description?: string;
-  /** @minLength 1 */
   assignee?: string;
-  dueDate?: string;
+  /** @nullable */
+  dueDate?: string | null;
   startTime?: string;
   endTime?: string;
   priority?: TaskUpdatePriority;
   /** @nullable */
   categoryId?: number | null;
+  longTerm?: boolean;
+  recurrence?: TaskUpdateRecurrence;
 }
 
 export interface Category {
   id: number;
   name: string;
   color: string;
+  longTerm: boolean;
   createdAt: string;
 }
 
@@ -97,16 +138,18 @@ export interface CategoryInput {
   /** @minLength 1 */
   name: string;
   color: string;
+  longTerm?: boolean;
 }
 
 export interface CategoryUpdate {
   /** @minLength 1 */
   name?: string;
   color?: string;
+  longTerm?: boolean;
 }
 
 export interface CompletionNote {
-  note: string;
+  note?: string;
 }
 
 export interface TaskImport {
@@ -134,6 +177,8 @@ export interface ReportTask {
   description?: string | null;
   assignee: string;
   dueDate: string;
+  /** @nullable */
+  categoryId?: number | null;
   completed: boolean;
   /** @nullable */
   completionNote?: string | null;
@@ -161,6 +206,15 @@ export interface MonthlyReport {
   overdue: number;
 }
 
+export interface WeeklyReport {
+  start: string;
+  end: string;
+  tasks: ReportTask[];
+  completed: number;
+  inProgress: number;
+  overdue: number;
+}
+
 export interface YearlyReport {
   year: number;
   months: MonthReport[];
@@ -182,6 +236,10 @@ export type ListTasksParams = {
  * Filter by status
  */
 status?: ListTasksStatus;
+/**
+ * Filter by task scope (regular = dated tasks, longterm = long-term tasks)
+ */
+scope?: ListTasksScope;
 };
 
 export type ListTasksStatus = typeof ListTasksStatus[keyof typeof ListTasksStatus];
@@ -193,9 +251,26 @@ export const ListTasksStatus = {
   completed: 'completed',
 } as const;
 
+export type ListTasksScope = typeof ListTasksScope[keyof typeof ListTasksScope];
+
+
+export const ListTasksScope = {
+  all: 'all',
+  regular: 'regular',
+  longterm: 'longterm',
+} as const;
+
 export type GetMonthlyReportParams = {
 year: number;
 month: number;
+};
+
+export type GetWeeklyReportParams = {
+/**
+ * Start date of the week (yyyy-mm-dd)
+ * @pattern ^\d{4}-\d{2}-\d{2}$
+ */
+start: string;
 };
 
 export type GetYearlyReportParams = {

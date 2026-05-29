@@ -8,6 +8,10 @@ export default function TaskStatusBadge({ task }: { task: Task }) {
     return <Badge variant="outline" className="bg-green-100 text-green-800 hover:bg-green-100 dark:bg-green-900/30 dark:text-green-400 border-green-200 dark:border-green-800">Выполнено</Badge>;
   }
 
+  if (!task.dueDate) {
+    return <Badge variant="outline" className="bg-slate-100 text-slate-700 hover:bg-slate-100 dark:bg-slate-800/40 dark:text-slate-300 border-slate-200 dark:border-slate-700">Без срока</Badge>;
+  }
+
   const dueDate = parseISO(task.dueDate);
 
   if (isPast(dueDate) && !isToday(dueDate)) {

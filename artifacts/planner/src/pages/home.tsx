@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { useListTasks, useGetStats, getListTasksQueryKey, getGetStatsQueryKey, useDeleteTask, useReopenTask, useListCategories, getListCategoriesQueryKey, Task } from "@workspace/api-client-react";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag, GraduationCap } from "lucide-react";
+import { ListTodo, CheckCircle2, Clock, Moon, Sun, Download, Upload, FileBarChart, Plus, CalendarDays, Tag, GraduationCap, Hourglass } from "lucide-react";
 import { useTheme } from "@/hooks/use-theme";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -20,7 +20,7 @@ import ScheduleImportModal from "@/components/schedule/schedule-import-modal";
 import WeeklyCalendar from "@/components/calendar/weekly-calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
-type MainTab = "list" | "calendar";
+type MainTab = "list" | "calendar" | "longterm";
 type ListTab = "all" | "active" | "completed";
 
 export default function Home() {
@@ -47,14 +47,20 @@ export default function Home() {
 
   const { data: stats } = useGetStats();
   const { data: tasks, isLoading } = useListTasks(
-    { status: activeTab },
-    { query: { queryKey: getListTasksQueryKey({ status: activeTab }) } }
+    { status: activeTab, scope: "regular" },
+    { query: { queryKey: getListTasksQueryKey({ status: activeTab, scope: "regular" }) } }
   );
 
-  // Always fetch active tasks for calendar view
+  // Always fetch active tasks for calendar view (regular only)
   const { data: activeTasks } = useListTasks(
-    { status: "active" },
-    { query: { queryKey: getListTasksQueryKey({ status: "active" }) } }
+    { status: "active", scope: "regular" },
+    { query: { queryKey: getListTasksQueryKey({ status: "active", scope: "regular" }) } }
+  );
+
+  // Long-term tasks
+  const { data: longTermTasks, isLoading: isLongTermLoading } = useListTasks(
+    { status: "all", scope: "longterm" },
+    { query: { queryKey: getListTasksQueryKey({ status: "all", scope: "longterm" }) } }
   );
 
   const deleteTask = useDeleteTask();
@@ -137,11 +143,13 @@ export default function Home() {
       name: `${task.name} (копия)`,
       description: task.description ?? undefined,
       assignee: task.assignee,
-      dueDate: new Date(task.dueDate),
+      dueDate: task.dueDate ? new Date(task.dueDate) : undefined,
       startTime: task.startTime ?? undefined,
       endTime: task.endTime ?? undefined,
       priority: (task.priority as "low" | "medium" | "high") ?? undefined,
       categoryId: task.categoryId ?? null,
+      longTerm: task.longTerm ?? false,
+      recurrence: (task.recurrence as "none" | "daily" | "weekly" | "monthly" | "yearly") ?? "none",
     });
     setIsFormOpen(true);
   };
@@ -159,7 +167,7 @@ export default function Home() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col">
       <header className="border-b bg-card">
-        <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+        <div className="w-full px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="bg-primary/10 p-2 rounded-lg text-primary">
               <ListTodo size={24} />
@@ -176,16 +184,16 @@ export default function Home() {
             </div>
             <div className="flex items-center gap-2">
               <Button variant="outline" size="sm" onClick={handleExportBackup}>
-                <Download className="w-4 h-4 mr-2" /> Резерв
+                <Download className="w-4 h-4 mr-2" /> Создать архив
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsImportOpen(true)}>
-                <Upload className="w-4 h-4 mr-2" /> Импорт
+                <Upload className="w-4 h-4 mr-2" /> Импорт архива
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsScheduleOpen(true)}>
-                <GraduationCap className="w-4 h-4 mr-2" /> Расписание
+                <GraduationCap className="w-4 h-4 mr-2" /> Импорт расписания
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsCategoriesOpen(true)}>
-                <Tag className="w-4 h-4 mr-2" /> Категории
+                <Tag className="w-4 h-4 mr-2" /> Категории задач
               </Button>
               <Button variant="outline" size="sm" onClick={() => setIsReportsOpen(true)}>
                 <FileBarChart className="w-4 h-4 mr-2" /> Отчёты
@@ -198,7 +206,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className="flex-1 container mx-auto px-4 py-6 max-w-6xl flex flex-col">
+      <main className="flex-1 w-full px-6 py-6 flex flex-col">
         {/* Stats cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
           <Card className="cursor-pointer transition-all hover:border-primary/50">
@@ -243,6 +251,9 @@ export default function Home() {
               <TabsTrigger value="calendar" className="flex items-center gap-2">
                 <CalendarDays className="w-4 h-4" /> Календарь
               </TabsTrigger>
+              <TabsTrigger value="longterm" className="flex items-center gap-2">
+                <Hourglass className="w-4 h-4" /> Долгосрочные
+              </TabsTrigger>
             </TabsList>
 
             <Button onClick={() => { setSelectedTask(null); setFormPrefill(null); setIsFormOpen(true); }} className="w-full md:w-auto shadow-sm">
@@ -281,6 +292,20 @@ export default function Home() {
               categories={categories || []}
               onEdit={handleEdit}
               onCreate={handleCreateFromCalendar}
+            />
+          </TabsContent>
+
+          {/* Long-term tab */}
+          <TabsContent value="longterm" className="flex-1 mt-0">
+            <TaskTable
+              tasks={longTermTasks || []}
+              status="all"
+              isLoading={isLongTermLoading}
+              onEdit={handleEdit}
+              onComplete={handleComplete}
+              onDelete={setTaskToDelete}
+              onReopen={handleReopen}
+              onDuplicate={handleDuplicate}
             />
           </TabsContent>
         </Tabs>

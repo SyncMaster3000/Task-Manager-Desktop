@@ -1,12 +1,12 @@
 import React, { useState } from "react";
 import { format, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
-import { Task, useDeleteTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
+import { Task, useDeleteTask, useCompleteTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { Check, Edit2, Trash2, Undo, Copy } from "lucide-react";
+import { Check, Edit2, Trash2, Undo, Copy, CheckCheck } from "lucide-react";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { useQueryClient } from "@tanstack/react-query";
@@ -35,8 +35,10 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [showBulkConfirm, setShowBulkConfirm] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const [isBulkCompleting, setIsBulkCompleting] = useState(false);
 
   const deleteTask = useDeleteTask();
+  const completeTask = useCompleteTask();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
@@ -71,6 +73,26 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
     setIsBulkDeleting(false);
   };
 
+  const handleBulkComplete = async () => {
+    setIsBulkCompleting(true);
+    const ids = Array.from(selectedIds).filter(id => {
+      const t = tasks.find(task => task.id === id);
+      return t && !t.completed;
+    });
+    let completed = 0;
+    for (const id of ids) {
+      await new Promise<void>(resolve => {
+        completeTask.mutate({ id, data: {} }, { onSettled: () => resolve() });
+        completed++;
+      });
+    }
+    queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
+    queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() });
+    toast({ title: `Завершено задач: ${completed}` });
+    setSelectedIds(new Set());
+    setIsBulkCompleting(false);
+  };
+
   if (isLoading) {
     return <div className="flex justify-center items-center h-64 text-muted-foreground"><span className="animate-pulse">Загрузка...</span></div>;
   }
@@ -94,7 +116,12 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
       {selectedIds.size > 0 && (
         <div className="flex items-center gap-3 px-4 py-2 mb-2 rounded-lg bg-muted border text-sm">
           <span className="font-medium">Выбрано: {selectedIds.size}</span>
-          <Button variant="destructive" size="sm" onClick={() => setShowBulkConfirm(true)}>
+          {status !== "completed" && (
+            <Button variant="default" size="sm" className="bg-green-600 hover:bg-green-700 text-white" onClick={handleBulkComplete} disabled={isBulkCompleting}>
+              <CheckCheck className="w-3.5 h-3.5 mr-1.5" /> {isBulkCompleting ? "Завершение..." : "Завершить выбранные"}
+            </Button>
+          )}
+          <Button variant="destructive" size="sm" onClick={() => setShowBulkConfirm(true)} disabled={isBulkCompleting}>
             <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Удалить выбранные
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelectedIds(new Set())}>Снять выделение</Button>
@@ -151,12 +178,14 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                       ) : <span className="text-muted-foreground/50 text-sm">—</span>}
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">{task.assignee.substring(0, 2).toUpperCase()}</div>
-                        <span className="text-sm truncate max-w-[80px]">{task.assignee}</span>
-                      </div>
+                      {task.assignee ? (
+                        <div className="flex items-center gap-2">
+                          <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">{task.assignee.substring(0, 2).toUpperCase()}</div>
+                          <span className="text-sm truncate max-w-[80px]">{task.assignee}</span>
+                        </div>
+                      ) : <span className="text-muted-foreground/50 text-sm">—</span>}
                     </TableCell>
-                    <TableCell className="text-sm">{format(parseISO(task.dueDate), "dd.MM.yyyy")}</TableCell>
+                    <TableCell className="text-sm">{task.dueDate ? format(parseISO(task.dueDate), "dd.MM.yyyy") : <span className="text-muted-foreground/50">—</span>}</TableCell>
                     <TableCell className="text-center"><TaskStatusBadge task={task} /></TableCell>
                     {showCompletionNote && (
                       <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">

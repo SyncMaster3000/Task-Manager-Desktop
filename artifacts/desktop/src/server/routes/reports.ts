@@ -13,10 +13,14 @@ function calcStats(tasks: Task[], today: string) {
   let completed = 0, inProgress = 0, overdue = 0;
   for (const t of tasks) {
     if (t.completed) completed++;
-    else if (t.dueDate < today) overdue++;
+    else if (t.dueDate && t.dueDate < today) overdue++;
     else inProgress++;
   }
   return { completed, inProgress, overdue };
+}
+
+function datedTasks(): Task[] {
+  return storage.getTasks("all").filter((t) => !!t.dueDate);
 }
 
 router.get("/reports/stats", (_req, res) => {
@@ -30,7 +34,7 @@ router.get("/reports/stats", (_req, res) => {
     total: all.length,
     active: all.filter((t) => !t.completed).length,
     completed: all.filter((t) => t.completed).length,
-    overdue: all.filter((t) => !t.completed && t.dueDate < today).length,
+    overdue: all.filter((t) => !t.completed && !!t.dueDate && t.dueDate < today).length,
     dueToday: all.filter((t) => !t.completed && t.dueDate === today).length,
     dueTomorrow: all.filter((t) => !t.completed && t.dueDate === tomorrowStr).length,
   });
@@ -44,7 +48,7 @@ router.get("/reports/monthly", (req, res) => {
     return;
   }
   const today = new Date().toISOString().split("T")[0];
-  const tasks = storage.getTasks("all").filter((t) => {
+  const tasks = datedTasks().filter((t) => {
     const d = new Date(t.dueDate + "T00:00:00");
     return d.getFullYear() === year && d.getMonth() + 1 === month;
   });
@@ -61,7 +65,7 @@ router.get("/reports/yearly", (req, res) => {
   if (!year) { res.status(400).json({ error: "Invalid params" }); return; }
 
   const today = new Date().toISOString().split("T")[0];
-  const all = storage.getTasks("all").filter(
+  const all = datedTasks().filter(
     (t) => new Date(t.dueDate + "T00:00:00").getFullYear() === year
   );
 
@@ -86,8 +90,23 @@ router.get("/reports/yearly", (req, res) => {
   res.json({ year, months });
 });
 
+router.get("/reports/weekly", (req, res) => {
+  const start = req.query.start as string | undefined;
+  if (!start || !/^\d{4}-\d{2}-\d{2}$/.test(start)) {
+    res.status(400).json({ error: "Invalid params" });
+    return;
+  }
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const endDate = new Date(Date.UTC(sy, sm - 1, sd));
+  endDate.setUTCDate(endDate.getUTCDate() + 6);
+  const end = endDate.toISOString().split("T")[0];
+  const today = new Date().toISOString().split("T")[0];
+  const tasks = datedTasks().filter((t) => t.dueDate! >= start && t.dueDate! <= end);
+  res.json({ start, end, tasks, ...calcStats(tasks, today) });
+});
+
 router.get("/reports/available-periods", (_req, res) => {
-  const tasks = storage.getTasks("all");
+  const tasks = datedTasks();
   const yearSet = new Set<number>();
   const monthMap = new Map<string, { year: number; month: number; label: string }>();
 

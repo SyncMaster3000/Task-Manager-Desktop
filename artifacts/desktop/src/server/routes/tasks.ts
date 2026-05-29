@@ -4,26 +4,32 @@ import * as storage from "../storage";
 
 const router = Router();
 
+const RECURRENCE = z.enum(["none", "daily", "weekly", "monthly", "yearly"]);
+
 const CreateTaskSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional().nullable(),
-  assignee: z.string().min(1),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  assignee: z.string().optional().nullable(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   startTime: z.string().optional().nullable(),
   endTime: z.string().optional().nullable(),
   priority: z.enum(["low", "medium", "high"]).optional(),
   categoryId: z.number().int().nullable().optional(),
+  longTerm: z.boolean().optional(),
+  recurrence: RECURRENCE.optional(),
 });
 
 const UpdateTaskSchema = z.object({
   name: z.string().min(1).optional(),
   description: z.string().optional().nullable(),
-  assignee: z.string().min(1).optional(),
-  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  assignee: z.string().optional().nullable(),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   startTime: z.string().optional().nullable(),
   endTime: z.string().optional().nullable(),
   priority: z.enum(["low", "medium", "high"]).optional(),
   categoryId: z.number().int().nullable().optional(),
+  longTerm: z.boolean().optional(),
+  recurrence: RECURRENCE.optional(),
 });
 
 const CompleteTaskSchema = z.object({
@@ -35,8 +41,13 @@ const ImportSchema = z.object({
     z.object({
       name: z.string(),
       description: z.string().optional().nullable(),
-      assignee: z.string(),
-      dueDate: z.string(),
+      assignee: z.string().optional().nullable(),
+      dueDate: z.string().optional().nullable(),
+      startTime: z.string().optional().nullable(),
+      endTime: z.string().optional().nullable(),
+      priority: z.enum(["low", "medium", "high"]).optional(),
+      categoryId: z.number().int().nullable().optional(),
+      longTerm: z.boolean().optional(),
     })
   ),
 });
@@ -45,7 +56,10 @@ router.get("/tasks", (req, res) => {
   const status = req.query.status as string | undefined;
   const validStatus =
     status === "active" || status === "completed" ? status : "all";
-  res.json(storage.getTasks(validStatus));
+  const scope = req.query.scope as string | undefined;
+  const validScope =
+    scope === "regular" || scope === "longterm" ? scope : "all";
+  res.json(storage.getTasks(validStatus, validScope));
 });
 
 router.post("/tasks", (req, res) => {
