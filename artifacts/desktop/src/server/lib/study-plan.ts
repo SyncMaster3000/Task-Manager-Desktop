@@ -174,35 +174,67 @@ export async function parseStudyPlanTopics(
       if (grid.length === 0) return;
       const cols = grid[0].length;
 
-      // Подсчёт «числовости» и длины текста по столбцам (по строкам данных).
-      const numericScore = new Array(cols).fill(0);
-      const textLen = new Array(cols).fill(0);
-      for (const row of grid) {
-        for (let c = 0; c < cols; c++) {
-          const v = (row[c] || "").trim();
-          if (NUM_CELL_RE.test(v)) numericScore[c]++;
-          textLen[c] += v.length;
-        }
-      }
       let numCol = -1;
-      let bestNum = 0;
-      for (let c = 0; c < cols; c++) {
-        if (numericScore[c] > bestNum) {
-          bestNum = numericScore[c];
-          numCol = c;
-        }
-      }
       let nameCol = -1;
-      let bestLen = -1;
-      for (let c = 0; c < cols; c++) {
-        if (c === numCol) continue;
-        if (textLen[c] > bestLen) {
-          bestLen = textLen[c];
-          nameCol = c;
+      let headerRowIdx = -1;
+
+      // Шаг 1. Пытаемся определить колонки по ЗАГОЛОВКУ таблицы.
+      // Структура планов: 1-й столбец «№ п/п», 2-й — «Наименования разделов,
+      // дисциплин, тем и форм оценки знаний». Заголовок надёжнее эвристики, если
+      // в строке есть другие длинные колонки (часы, примечания и т.п.).
+      const headerScan = Math.min(grid.length, 6);
+      for (let r = 0; r < headerScan; r++) {
+        const row = grid[r];
+        let nc = -1;
+        let mc = -1;
+        for (let c = 0; c < row.length; c++) {
+          const h = (row[c] || "").toLowerCase().replace(/\s+/g, " ").trim();
+          if (!h) continue;
+          if (nc === -1 && (/№\s*п\s*\/?\s*п/.test(h) || /^№$/.test(h) || /^№\s/.test(h) || h === "n п/п")) nc = c;
+          if (mc === -1 && /наименован/.test(h) && /(тем|дисциплин|раздел)/.test(h)) mc = c;
+        }
+        if (nc >= 0 && mc >= 0 && nc !== mc) {
+          numCol = nc;
+          nameCol = mc;
+          headerRowIdx = r;
+          break;
         }
       }
 
-      for (const row of grid) {
+      // Шаг 2. Заголовок не распознан — откат на эвристику: числовой столбец +
+      // столбец с самым длинным суммарным текстом.
+      if (numCol < 0 || nameCol < 0) {
+        const numericScore = new Array(cols).fill(0);
+        const textLen = new Array(cols).fill(0);
+        for (const row of grid) {
+          for (let c = 0; c < cols; c++) {
+            const v = (row[c] || "").trim();
+            if (NUM_CELL_RE.test(v)) numericScore[c]++;
+            textLen[c] += v.length;
+          }
+        }
+        let bestNum = 0;
+        numCol = -1;
+        for (let c = 0; c < cols; c++) {
+          if (numericScore[c] > bestNum) {
+            bestNum = numericScore[c];
+            numCol = c;
+          }
+        }
+        let bestLen = -1;
+        nameCol = -1;
+        for (let c = 0; c < cols; c++) {
+          if (c === numCol) continue;
+          if (textLen[c] > bestLen) {
+            bestLen = textLen[c];
+            nameCol = c;
+          }
+        }
+      }
+
+      for (let r = 0; r < grid.length; r++) {
+        if (r <= headerRowIdx) continue; // пропускаем строки заголовка
+        const row = grid[r];
         // Вариант 1: номер и название в разных столбцах.
         if (numCol >= 0 && nameCol >= 0 && numCol !== nameCol) {
           const numM = (row[numCol] || "").match(NUM_CELL_RE);
