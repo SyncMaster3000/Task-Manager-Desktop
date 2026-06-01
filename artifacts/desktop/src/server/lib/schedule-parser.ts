@@ -20,15 +20,21 @@ export interface ParsedLesson {
 }
 
 // Извлекает номер темы из текста дисциплины расписания.
-// Поддерживает «Тема 5», «Тема № 5», «Т.5», ведущее «5.» / «5)».
+// Поддерживает «Тема 2.7.17», «Тема № 2.7.17», «Т. 2.7.17», ведущее «2.7.17».
+// Номера ИЕРАРХИЧЕСКИЕ — критично захватить номер ЦЕЛИКОМ: негативный
+// просмотр вперёд (?!\.?\d) не даёт регулярке оборвать «2.7.17» до «2.7».
 function extractTopicNumber(text: string): string {
   if (!text) return "";
-  // Номера тем бывают иерархическими: «1.1.3», «1.2». Поддерживаем как форму
-  // «Тема 1.1.3», так и ведущий номер «1.1.3.» / «1.1.3)».
-  const num = "(\\d{1,3}(?:\\.\\d{1,3}){0,4})";
+  const num = "(\\d{1,3}(?:\\.\\d{1,3}){0,5})(?!\\.?\\d)";
   const m =
-    text.match(new RegExp(`(?:тема|тему|темы|т)\\s*\\.?\\s*№?\\s*${num}`, "i")) ||
-    text.match(new RegExp(`^\\s*№?\\s*${num}\\s*[.)]`));
+    text.match(new RegExp(`(?:тема|тему|темы|т\\.|№)\\s*\\.?\\s*№?\\s*${num}`, "i")) ||
+    text.match(new RegExp(`^\\s*${num}`));
+  return m ? m[1].replace(/\.+$/, "") : "";
+}
+
+// Нормализует номер темы из выделенной колонки «№ уч темы» («2.7.17.» → «2.7.17»).
+function normalizeTopicNum(s: string): string {
+  const m = s.match(/(\d{1,3}(?:\.\d{1,3}){0,5})/);
   return m ? m[1].replace(/\.+$/, "") : "";
 }
 
@@ -77,7 +83,7 @@ function teacherMatches(cell: string, query: string): boolean {
 }
 
 // ── DOCX ───────────────────────────────────────────────────────────────────
-type ColType = "date" | "day" | "time" | "groups" | "discipline" | "kind" | "teacher" | "location" | "unknown";
+type ColType = "date" | "day" | "time" | "groups" | "topicnum" | "discipline" | "kind" | "teacher" | "location" | "unknown";
 
 function classifyHeader(text: string): ColType {
   const t = text.toLowerCase().replace(/\s+/g, " ").trim();
@@ -85,7 +91,12 @@ function classifyHeader(text: string): ColType {
   if (/день/.test(t)) return "day";
   if (/время/.test(t)) return "time";
   if (/групп/.test(t)) return "groups";
-  if (/дисциплин|тем|мероприят/.test(t)) return "discipline";
+  // Выделенная колонка номера темы: «№ уч темы», «№ темы», «номер темы», «№ т.»
+  // — короткий заголовок, но без «дисциплин/наименован/мероприят» (иначе это
+  // основная колонка с названием, где «номер темы» — часть длинного заголовка).
+  const disciplineLike = /дисциплин|наименован|мероприят/.test(t);
+  if (!disciplineLike && (/(№|номер)\s*(уч\.?\s*)?тем/.test(t) || /^№?\s*т\.?\s*$/.test(t))) return "topicnum";
+  if (/дисциплин|наименован|мероприят|тем/.test(t)) return "discipline";
   if (/вид/.test(t)) return "kind";
   if (/преподават/.test(t)) return "teacher";
   if (/мест/.test(t)) return "location";
@@ -204,7 +215,12 @@ async function parseDocx(buffer: Buffer, teacher: string): Promise<ParseResult> 
 
       const rawDiscipline = get("discipline") || "Занятие";
       const discipline = cleanOrKeep(normalizeWS(rawDiscipline)) || "Занятие";
-      const topicNumber = extractTopicNumber(rawDiscipline);
+      // Номер темы: сначала из выделенной колонки «№ уч темы», иначе пытаемся
+      // вытащить из текста дисциплины.
+      const topicNumCell = get("topicnum");
+      const topicNumber = topicNumCell
+        ? normalizeTopicNum(topicNumCell)
+        : extractTopicNumber(rawDiscipline);
       const groups = get("groups").replace(/\s*\n\s*/g, ", ");
       const kind = get("kind");
       const location = get("location");
@@ -313,6 +329,39 @@ async function parsePdf(buffer: Buffer, teacher: string): Promise<ParseResult> {
   };
 }
 
+// Одна пара (дата + время + преподаватель) — это ОДНО занятие, даже если в
+// расписании оно расписано по строке на каждую группу. Сливаем такие строки в
+// одну задачу, объединяя список групп.
+function mergeLessons(lessons: ParsedLesson[]): ParsedLesson[] {
+  const map = new Map<string, ParsedLesson>();
+  const order: string[] = [];
+  const splitGroups = (g: string) =>
+    g.split(/\s*,\s*/).map((x) => x.trim()).filter(Boolean);
+
+  for (const l of lessons) {
+    const key = `${l.date}|${l.startTime}|${l.endTime}|${l.teacher.toLowerCase()}`;
+    const existing = map.get(key);
+    if (!existing) {
+      map.set(key, { ...l });
+      order.push(key);
+      continue;
+    }
+    // Объединяем группы без дублей, сохраняя порядок появления.
+    const seen = new Set(splitGroups(existing.groups));
+    const merged = [...splitGroups(existing.groups)];
+    for (const g of splitGroups(l.groups)) {
+      if (!seen.has(g)) { seen.add(g); merged.push(g); }
+    }
+    existing.groups = merged.join(", ");
+    // Заполняем недостающие поля из дублирующей строки.
+    if ((!existing.discipline || existing.discipline === "Занятие") && l.discipline) existing.discipline = l.discipline;
+    if (!existing.topicNumber && l.topicNumber) existing.topicNumber = l.topicNumber;
+    if (!existing.location && l.location) existing.location = l.location;
+    if (!existing.kind && l.kind) existing.kind = l.kind;
+  }
+  return order.map((k) => map.get(k)!);
+}
+
 // ── public ─────────────────────────────────────────────────────────────────
 export async function parseSchedule(
   buffer: Buffer,
@@ -320,7 +369,11 @@ export async function parseSchedule(
   teacher: string
 ): Promise<ParseResult> {
   const lower = filename.toLowerCase();
-  if (lower.endsWith(".docx")) return parseDocx(buffer, teacher);
-  if (lower.endsWith(".pdf")) return parsePdf(buffer, teacher);
-  throw new Error("Поддерживаются только файлы .docx и .pdf");
+  let result: ParseResult;
+  if (lower.endsWith(".docx")) result = await parseDocx(buffer, teacher);
+  else if (lower.endsWith(".pdf")) result = await parsePdf(buffer, teacher);
+  else throw new Error("Поддерживаются только файлы .docx и .pdf");
+
+  result.lessons = mergeLessons(result.lessons);
+  return result;
 }
