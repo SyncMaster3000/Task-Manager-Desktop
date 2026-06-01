@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 import { ru } from "date-fns/locale";
 import { Task, useDeleteTask, useCompleteTask, useReopenTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
@@ -20,6 +20,43 @@ const PRIORITY_LABELS: Record<string, { label: string; className: string }> = {
   low: { label: "Низкий", className: "text-emerald-600 bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200" },
 };
 
+// Ширина изменяемых столбцов (px). Календарное отображение — отдельный компонент,
+// его это не затрагивает. Значения сохраняются между сессиями в localStorage.
+const DEFAULT_COL_WIDTHS = {
+  task: 260,
+  priority: 128,
+  description: 200,
+  assignee: 150,
+  dueDate: 112,
+  status: 112,
+  completionNote: 200,
+} as const;
+type ColKey = keyof typeof DEFAULT_COL_WIDTHS;
+const COL_MIN_WIDTH = 64;
+const COL_MAX_WIDTH = 800;
+const COL_WIDTHS_STORAGE_KEY = "taskTableColWidths";
+const FIXED_COLS_WIDTH = 44 + 44 + 140; // чекбокс + № + столбец действий
+
+// Читаем сохранённые ширины, отбрасывая мусор: только известные ключи, конечные
+// числа, ограниченные допустимым диапазоном. Иначе используем значения по умолчанию.
+function loadColWidths(): Record<ColKey, number> {
+  const result: Record<ColKey, number> = { ...DEFAULT_COL_WIDTHS };
+  try {
+    const saved = JSON.parse(localStorage.getItem(COL_WIDTHS_STORAGE_KEY) || "{}");
+    if (saved && typeof saved === "object") {
+      for (const key of Object.keys(DEFAULT_COL_WIDTHS) as ColKey[]) {
+        const v = (saved as Record<string, unknown>)[key];
+        if (typeof v === "number" && Number.isFinite(v)) {
+          result[key] = Math.min(COL_MAX_WIDTH, Math.max(COL_MIN_WIDTH, v));
+        }
+      }
+    }
+  } catch {
+    /* повреждённый/недоступный localStorage — значения по умолчанию */
+  }
+  return result;
+}
+
 interface TaskTableProps {
   tasks: Task[];
   status: "all" | "active" | "completed";
@@ -37,6 +74,49 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [isBulkCompleting, setIsBulkCompleting] = useState(false);
   const [isBulkReopening, setIsBulkReopening] = useState(false);
+
+  // Изменяемая ширина столбцов: читаем сохранённое, дополняем значениями по умолчанию.
+  const [colWidths, setColWidths] = useState<Record<ColKey, number>>(loadColWidths);
+  const resizing = useRef<{ key: ColKey; startX: number; startW: number } | null>(null);
+  // Активная отписка от слушателей перетаскивания — для очистки при размонтировании.
+  const detachResize = useRef<(() => void) | null>(null);
+
+  // Перетаскивание правой границы заголовка меняет ширину столбца. По отпусканию
+  // мыши сохраняем результат в localStorage.
+  const startResize = (key: ColKey, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizing.current = { key, startX: e.clientX, startW: colWidths[key] ?? DEFAULT_COL_WIDTHS[key] };
+    const onMove = (ev: MouseEvent) => {
+      if (!resizing.current) return;
+      const delta = ev.clientX - resizing.current.startX;
+      const next = Math.min(COL_MAX_WIDTH, Math.max(COL_MIN_WIDTH, resizing.current.startW + delta));
+      setColWidths((prev) => ({ ...prev, [resizing.current!.key]: next }));
+    };
+    const onUp = () => {
+      resizing.current = null;
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      detachResize.current = null;
+      setColWidths((prev) => {
+        try {
+          localStorage.setItem(COL_WIDTHS_STORAGE_KEY, JSON.stringify(prev));
+        } catch {
+          /* недоступность localStorage не критична */
+        }
+        return prev;
+      });
+    };
+    detachResize.current = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  // Снимаем слушатели перетаскивания, если компонент размонтирован посреди ресайза.
+  useEffect(() => () => detachResize.current?.(), []);
 
   const deleteTask = useDeleteTask();
   const completeTask = useCompleteTask();
@@ -135,6 +215,34 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
   const allSelected = selectedIds.size === tasks.length && tasks.length > 0;
   const someSelected = selectedIds.size > 0 && selectedIds.size < tasks.length;
 
+  // Заголовок изменяемого столбца: фиксированная ширина + маркер-ручка справа.
+  const colHead = (key: ColKey, label: string, extraClass = "") => (
+    <TableHead
+      className={cn("relative select-none", extraClass)}
+      style={{ width: colWidths[key], minWidth: colWidths[key], maxWidth: colWidths[key] }}
+    >
+      <span className="block truncate pr-2">{label}</span>
+      <span
+        onMouseDown={(e) => startResize(key, e)}
+        className="absolute top-0 right-0 z-20 h-full w-1.5 cursor-col-resize hover:bg-primary/40 active:bg-primary/60"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={`Изменить ширину столбца «${label}»`}
+      />
+    </TableHead>
+  );
+
+  // Суммарная ширина таблицы при включённом table-fixed (видимы все столбцы на ширине desktop).
+  const tableWidth =
+    FIXED_COLS_WIDTH +
+    colWidths.task +
+    colWidths.priority +
+    colWidths.description +
+    colWidths.assignee +
+    colWidths.dueDate +
+    colWidths.status +
+    (showCompletionNote ? colWidths.completionNote : 0);
+
   return (
     <>
       {/* Bulk action bar */}
@@ -160,25 +268,26 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
 
       <div className="rounded-md border h-[calc(100vh-360px)] overflow-hidden flex flex-col bg-card">
         <ScrollArea className="flex-1">
-          <Table>
+          <div className="overflow-x-auto">
+          <Table className="table-fixed min-w-full" style={{ width: tableWidth }}>
             <TableHeader className="sticky top-0 bg-card z-10 shadow-sm">
               <TableRow>
-                <TableHead className="w-10 text-center">
+                <TableHead className="text-center" style={{ width: 44, minWidth: 44, maxWidth: 44 }}>
                   <Checkbox
                     checked={allSelected ? true : someSelected ? "indeterminate" : false}
                     onCheckedChange={toggleAll}
                     aria-label="Выбрать все"
                   />
                 </TableHead>
-                <TableHead className="w-10 text-center text-muted-foreground">#</TableHead>
-                <TableHead className="min-w-[180px]">Задача</TableHead>
-                <TableHead className="hidden md:table-cell w-32">Приоритет</TableHead>
-                <TableHead className="hidden md:table-cell w-44">Описание</TableHead>
-                <TableHead className="w-32">Исполнитель</TableHead>
-                <TableHead className="w-28">Срок</TableHead>
-                <TableHead className="w-28 text-center">Статус</TableHead>
-                {showCompletionNote && <TableHead className="hidden lg:table-cell min-w-[180px]">Выполнение</TableHead>}
-                <TableHead className="w-28 text-right">Действия</TableHead>
+                <TableHead className="text-center text-muted-foreground" style={{ width: 44, minWidth: 44, maxWidth: 44 }}>#</TableHead>
+                {colHead("task", "Задача")}
+                {colHead("priority", "Приоритет", "hidden md:table-cell")}
+                {colHead("description", "Описание", "hidden md:table-cell")}
+                {colHead("assignee", "Исполнитель")}
+                {colHead("dueDate", "Срок")}
+                {colHead("status", "Статус", "text-center")}
+                {showCompletionNote && colHead("completionNote", "Выполнение", "hidden lg:table-cell")}
+                <TableHead className="text-right" style={{ width: 140, minWidth: 140, maxWidth: 140 }}>Действия</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -192,7 +301,12 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                     </TableCell>
                     <TableCell className="text-center font-medium text-muted-foreground">{index + 1}</TableCell>
                     <TableCell className="font-medium">
-                      <span className={task.completed ? "line-through text-muted-foreground" : ""}>{task.name}</span>
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <div className={cn("truncate cursor-default", task.completed && "line-through text-muted-foreground")}>{task.name}</div>
+                        </TooltipTrigger>
+                        <TooltipContent className="max-w-[400px] break-words"><p>{task.name}</p></TooltipContent>
+                      </Tooltip>
                     </TableCell>
                     <TableCell className="hidden md:table-cell">
                       <span className={cn("text-xs font-medium px-2 py-0.5 rounded border", priorityMeta.className)}>{priorityMeta.label}</span>
@@ -201,7 +315,7 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                       {task.description ? (
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <div className="truncate max-w-[160px] text-sm text-muted-foreground cursor-help">{task.description}</div>
+                            <div className="truncate text-sm text-muted-foreground cursor-help">{task.description}</div>
                           </TooltipTrigger>
                           <TooltipContent className="max-w-[300px] break-words"><p>{task.description}</p></TooltipContent>
                         </Tooltip>
@@ -209,9 +323,9 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                     </TableCell>
                     <TableCell>
                       {task.assignee ? (
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">{task.assignee.substring(0, 2).toUpperCase()}</div>
-                          <span className="text-sm truncate max-w-[80px]">{task.assignee}</span>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 shrink-0 rounded-full bg-primary/10 text-primary flex items-center justify-center text-xs font-semibold">{task.assignee.substring(0, 2).toUpperCase()}</div>
+                          <span className="text-sm truncate">{task.assignee}</span>
                         </div>
                       ) : <span className="text-muted-foreground/50 text-sm">—</span>}
                     </TableCell>
@@ -220,7 +334,7 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
                     {showCompletionNote && (
                       <TableCell className="hidden lg:table-cell text-sm text-muted-foreground">
                         <Tooltip>
-                          <TooltipTrigger asChild><div className="truncate max-w-[180px] cursor-help">{task.completionNote || "—"}</div></TooltipTrigger>
+                          <TooltipTrigger asChild><div className="truncate cursor-help">{task.completionNote || "—"}</div></TooltipTrigger>
                           {task.completionNote && <TooltipContent className="max-w-[300px] break-words"><p>{task.completionNote}</p></TooltipContent>}
                         </Tooltip>
                       </TableCell>
@@ -247,6 +361,7 @@ export default function TaskTable({ tasks, status, onComplete, onEdit, onDelete,
               })}
             </TableBody>
           </Table>
+          </div>
         </ScrollArea>
       </div>
 

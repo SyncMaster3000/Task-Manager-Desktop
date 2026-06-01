@@ -284,9 +284,13 @@ export default function ScheduleImportModal({ isOpen, onClose }: Props) {
         else if (result.source) descParts.push(result.source);
         if (lesson.location) descParts.push(`Аудитория: ${lesson.location}`);
         if (resolved.found === false) descParts.push("⚠️ название не найдено");
+        // В названии задачи оставляем и номер темы, и её название.
+        const taskName = lesson.topicNumber
+          ? `${lesson.topicNumber} ${resolved.name}`
+          : resolved.name;
         await createTask.mutateAsync({
           data: {
-            name: resolved.name,
+            name: taskName,
             description: descParts.join(" • "),
             assignee: lesson.teacher || teacher.trim(),
             dueDate: lesson.date,
