@@ -49,10 +49,26 @@ export function listStudyPlans(): string[] {
   }
 }
 
+/**
+ * multer/Express декодируют имя файла из multipart-формы как latin1, поэтому
+ * кириллические имена приходят «кракозябрами». Перекодируем обратно в UTF-8.
+ * Если после перекодировки появляется символ замены (U+FFFD), значит исходное
+ * имя уже было корректным UTF-8 — оставляем оригинал.
+ */
+function decodeOriginalName(name: string): string {
+  try {
+    const redecoded = Buffer.from(name, "latin1").toString("utf8");
+    if (redecoded.includes("\uFFFD")) return name;
+    return redecoded;
+  } catch {
+    return name;
+  }
+}
+
 /** Сохраняет загруженный план. Возвращает фактическое имя файла. */
 export function saveStudyPlan(buffer: Buffer, originalName: string): string {
   const safe = path
-    .basename(originalName)
+    .basename(decodeOriginalName(originalName))
     .replace(/[\\/:*?"<>|]/g, "_")
     .trim();
   if (!isDocx(safe)) {
