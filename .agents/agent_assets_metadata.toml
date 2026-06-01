@@ -5,4 +5,4 @@ generated = []
 id = "J_L1tRg-tkUdOcjVWgF0i"
 uri = "file://artifacts/desktop/release/Планировщик-win-x64.zip"
 type = "unspecified"
-title = "Планировщик (Windows x64) — исправленная сборка"
+title = "Планировщик (Windows x64) — исправление поиска тем по плану"

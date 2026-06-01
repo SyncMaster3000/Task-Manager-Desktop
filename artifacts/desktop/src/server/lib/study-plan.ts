@@ -158,6 +158,35 @@ function normalizeTopicNum(s: string): string {
   return s.trim().replace(/\.+$/, "");
 }
 
+// Иерархический номер с ХОТЯ БЫ одной точкой («2.7.17») — отличает столбец тем
+// от столбцов с часами (там целые числа без точек).
+const DOTTED_NUM_RE = /^\s*\d{1,3}(?:\.\d{1,3}){1,5}\.?\s*$/;
+
+/**
+ * Ищет название темы в строке после столбца с номером.
+ *
+ * Верстка планов НЕ единообразна: у одних строк номер занимает одну ячейку
+ * (название в следующем столбце), у других — две объединённые (название через
+ * столбец). Поэтому жёсткий nameCol ненадёжен — берём первую «текстовую» ячейку
+ * в небольшом окне после номера. Окно не доходит до правых столбцов (часы,
+ * «Кафедра»), чтобы не принять их за название.
+ */
+function findNameInRow(row: string[], numCol: number): string {
+  const end = Math.min(row.length, numCol + 4);
+  for (let c = numCol + 1; c < end; c++) {
+    const v = normalizeWS(row[c] || "");
+    if (
+      v.length >= 4 &&
+      /[А-Яа-яЁёA-Za-z]/.test(v) && // содержит буквы — это название, не число
+      !NUM_CELL_RE.test(v) &&
+      !/^[\d.\s]+$/.test(v)
+    ) {
+      return v;
+    }
+  }
+  return "";
+}
+
 /**
  * Извлекает пары «номер темы → название» из всех таблиц документа.
  *
@@ -210,33 +239,27 @@ export async function parseStudyPlanTopics(
         }
       }
 
-      // Шаг 2. Заголовок не распознан — откат на эвристику: числовой столбец +
-      // столбец с самым длинным суммарным текстом.
-      if (numCol < 0 || nameCol < 0) {
+      // Шаг 2. Заголовок не распознан (напр. таблица-продолжение со 2-й
+      // страницы — у неё нет строки заголовка) — откат на эвристику. Столбец
+      // номеров определяем по ИЕРАРХИЧЕСКИМ номерам с точкой («2.7.17»), а не по
+      // любым числам, иначе побеждают столбцы с часами (целые числа без точек).
+      if (numCol < 0) {
+        const dottedScore = new Array(cols).fill(0);
         const numericScore = new Array(cols).fill(0);
-        const textLen = new Array(cols).fill(0);
         for (const row of grid) {
           for (let c = 0; c < cols; c++) {
             const v = (row[c] || "").trim();
-            if (NUM_CELL_RE.test(v)) numericScore[c]++;
-            textLen[c] += v.length;
+            if (DOTTED_NUM_RE.test(v)) dottedScore[c]++;
+            else if (NUM_CELL_RE.test(v)) numericScore[c]++;
           }
         }
-        let bestNum = 0;
+        const score = dottedScore.some((s) => s > 0) ? dottedScore : numericScore;
+        let best = 0;
         numCol = -1;
         for (let c = 0; c < cols; c++) {
-          if (numericScore[c] > bestNum) {
-            bestNum = numericScore[c];
+          if (score[c] > best) {
+            best = score[c];
             numCol = c;
-          }
-        }
-        let bestLen = -1;
-        nameCol = -1;
-        for (let c = 0; c < cols; c++) {
-          if (c === numCol) continue;
-          if (textLen[c] > bestLen) {
-            bestLen = textLen[c];
-            nameCol = c;
           }
         }
       }
@@ -244,11 +267,13 @@ export async function parseStudyPlanTopics(
       for (let r = 0; r < grid.length; r++) {
         if (r <= headerRowIdx) continue; // пропускаем строки заголовка
         const row = grid[r];
-        // Вариант 1: номер и название в разных столбцах.
-        if (numCol >= 0 && nameCol >= 0 && numCol !== nameCol) {
+        // Вариант 1: номер и название в разных столбцах. Название ищем эвристикой
+        // по строке (см. findNameInRow) — фиксированный nameCol ненадёжен из-за
+        // неоднородных объединений ячеек номера (colspan 1 vs 2).
+        if (numCol >= 0) {
           const numM = (row[numCol] || "").match(NUM_CELL_RE);
-          const name = normalizeWS(row[nameCol] || "");
-          if (numM && name && name.length >= 3 && !/^[\d.]+$/.test(name)) {
+          const name = findNameInRow(row, numCol);
+          if (numM && name) {
             const num = normalizeTopicNum(numM[1]);
             if (!topics[num]) topics[num] = name;
           }
