@@ -1,3 +1,4 @@
 - [OpenAPI date query params](openapi-date-query-params.md) — `format: date` query params generate non-coercing `zod.date()` that 400s on Express query strings; use a string `pattern` instead.
 - [Timezone-safe date arithmetic](date-only-arithmetic.md) — yyyy-mm-dd math must use Date.UTC + setUTC*, never `new Date(str+"T00:00:00")`+toISOString (shifts a day for UTC+ users / desktop).
 - [Electron Windows build on Linux](electron-win-build-on-linux.md) — `electron-builder --win zip` always fails at signing (wine) on Replit; win-unpacked is still produced, repackage with 7za.
+- [Учебно-тематический план .docx](study-plan-docx-structure.md) — номера тем ИЕРАРХИЧЕСКИЕ (1.1.3); колонки по заголовку «№ п/п» + «Наименования/Названия … тем»; нормализовать номер обеих сторон.

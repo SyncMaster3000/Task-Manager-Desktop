@@ -148,8 +148,15 @@ function buildGrid($: cheerio.CheerioAPI, table: cheerio.Cheerio<any>): string[]
   return grid;
 }
 
-const NUM_CELL_RE = /^\s*(\d{1,3})\s*[.)]?\s*$/;
-const COMBINED_RE = /^\s*(\d{1,3})\s*[.)]\s*(\S.*)$/s;
+// Номер темы может быть иерархическим: «1», «1.1», «1.1.1», «1.1.2.» (с
+// завершающей точкой). Группа захватывает номер без хвостовой точки.
+const NUM_CELL_RE = /^\s*(\d{1,3}(?:\.\d{1,3}){0,4})\.?\s*$/;
+const COMBINED_RE = /^\s*(\d{1,3}(?:\.\d{1,3}){0,4})(?:\s*[.):]\s*|\s+)(\S.*)$/s;
+
+/** Нормализует номер темы: убирает хвостовые точки и пробелы. */
+function normalizeTopicNum(s: string): string {
+  return s.trim().replace(/\.+$/, "");
+}
 
 /**
  * Извлекает пары «номер темы → название» из всех таблиц документа.
@@ -191,7 +198,9 @@ export async function parseStudyPlanTopics(
           const h = (row[c] || "").toLowerCase().replace(/\s+/g, " ").trim();
           if (!h) continue;
           if (nc === -1 && (/№\s*п\s*\/?\s*п/.test(h) || /^№$/.test(h) || /^№\s/.test(h) || h === "n п/п")) nc = c;
-          if (mc === -1 && /наименован/.test(h) && /(тем|дисциплин|раздел)/.test(h)) mc = c;
+          // Заголовок столбца названий: «Наименования…» / «Названия…» / «Название…»
+          // разделов, модулей, тем, дисциплин (в разных формулировках планов).
+          if (mc === -1 && /(наименован|назван)/.test(h) && /(тем|дисциплин|раздел|модул)/.test(h)) mc = c;
         }
         if (nc >= 0 && mc >= 0 && nc !== mc) {
           numCol = nc;
@@ -239,15 +248,16 @@ export async function parseStudyPlanTopics(
         if (numCol >= 0 && nameCol >= 0 && numCol !== nameCol) {
           const numM = (row[numCol] || "").match(NUM_CELL_RE);
           const name = normalizeWS(row[nameCol] || "");
-          if (numM && name && name.length >= 3 && !/^\d+$/.test(name)) {
-            if (!topics[numM[1]]) topics[numM[1]] = name;
+          if (numM && name && name.length >= 3 && !/^[\d.]+$/.test(name)) {
+            const num = normalizeTopicNum(numM[1]);
+            if (!topics[num]) topics[num] = name;
           }
         }
-        // Вариант 2: «5. Название» в одной ячейке — заполняем пробелы.
+        // Вариант 2: «5. Название» / «1.1.3 Название» в одной ячейке.
         for (const cell of row) {
           const m = (cell || "").match(COMBINED_RE);
-          if (m && m[2].trim().length >= 4) {
-            const num = m[1];
+          if (m && m[2].trim().length >= 4 && !/^[\d.]+$/.test(m[2].trim())) {
+            const num = normalizeTopicNum(m[1]);
             const name = normalizeWS(m[2]);
             if (!topics[num]) topics[num] = name;
           }
@@ -257,6 +267,11 @@ export async function parseStudyPlanTopics(
   } catch {
     // Повреждённый или нечитаемый .docx — возвращаем то, что успели собрать.
   }
+  const keys = Object.keys(topics);
+  console.log(
+    `[study-plan] Распознано тем: ${keys.length}` +
+      (keys.length ? ` (например: ${keys.slice(0, 5).join(", ")})` : " — таблица тем не найдена"),
+  );
   return topics;
 }
 
