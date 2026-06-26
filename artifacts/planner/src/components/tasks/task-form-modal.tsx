@@ -254,7 +254,7 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplic
             {/* Description */}
             <FormField control={form.control} name="description" render={({ field }) => (
               <FormItem><FormLabel>Описание</FormLabel>
-                <div className="flex gap-1 items-start"><FormControl><Textarea placeholder="Необязательное описание" className="resize-none" {...field} /></FormControl><MicBtn field="description" /></div>
+                <div className="flex gap-1 items-start"><FormControl><Textarea placeholder="Необязательное описание" className="min-h-[200px] resize-y" {...field} /></FormControl><MicBtn field="description" /></div>
                 <FormMessage />
               </FormItem>
             )} />
