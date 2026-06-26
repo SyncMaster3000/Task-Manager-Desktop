@@ -53,7 +53,12 @@ function restoreWindow(): void {
 // window has been hidden by the close button.
 function createTray(): void {
   if (tray) return;
-  const icon = nativeImage.createFromDataURL(APP_ICON_DATA_URL);
+  // Windows tray icons render at ~16-32px. Downscaling the 256px source keeps
+  // the icon crisp and, crucially, actually visible in the notification area —
+  // a too-large source can render blank, making the app seem to vanish on hide.
+  const icon = nativeImage
+    .createFromDataURL(APP_ICON_DATA_URL)
+    .resize({ width: 32, height: 32 });
   tray = new Tray(icon);
   tray.setToolTip("Планировщик");
 

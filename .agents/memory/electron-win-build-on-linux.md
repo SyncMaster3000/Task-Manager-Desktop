@@ -12,17 +12,21 @@ not a real failure.
 **Why:** electron-builder tries to code-sign the Windows binary, which needs wine;
 wine is unavailable in the Replit Linux container.
 
-**How to apply:** The `release/win-unpacked/` directory IS fully produced *before*
-the signing step runs, so the app itself is complete. Just repackage it manually:
+**How to apply:** The whole flow is now automated by `pnpm --filter @workspace/desktop run dist:win`,
+which runs `node build.mjs && node package-win.mjs`. `package-win.mjs` runs electron-builder,
+tolerates the expected non-zero sign exit, then embeds the icon and zips — so just run `dist:win`
+and collect `release/Планировщик.zip`. Do NOT re-introduce manual repackaging steps.
 
-1. `cd artifacts/desktop && node build.mjs` (bundles frontend + main + preload)
-2. `npx electron-builder --win zip --x64` (let it fail at signing — ignore the error)
-3. Repackage:
-   ```
-   cd release && rm -f Планировщик-win-x64.zip && \
-   /home/runner/workspace/node_modules/.pnpm/7zip-bin@5.2.0/node_modules/7zip-bin/linux/x64/7za \
-     a -tzip -mx=5 Планировщик-win-x64.zip win-unpacked/
-   ```
+**The exe icon needs a separate embed step.** electron-builder embeds the Windows exe icon via
+rcedit through wine, which is unavailable here, so the packaged `planner.exe` keeps the default
+Electron icon unless you run `embed-icon.mjs` (pure-JS via `resedit`) AFTER electron-builder.
+`package-win.mjs` already calls it. `resedit` v3 has NAMED exports only (`NtExecutable`,
+`NtExecutableResource`, `Resource`, `Data`) — there is no default export.
+
+**Why a fresh zip name / folder matters:** users extract over an existing folder and see stale
+files. Keep the branded zip name and verify inner exe size changed before delivering.
 
 Verify desktop with `cd artifacts/desktop && npx tsc -p tsconfig.json --noEmit`
-(not `build`, which needs workflow-provided PORT/BASE_PATH).
+(not `build`, which needs workflow-provided PORT/BASE_PATH). Background `nohup ... &` builds do
+NOT survive across bash tool calls here — run builds synchronously; the frontend vite build is
+~25s and the whole pipeline fits within one ~120s call when split (frontend, then main+preload).
