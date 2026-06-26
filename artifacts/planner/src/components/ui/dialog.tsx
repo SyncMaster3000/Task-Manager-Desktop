@@ -51,6 +51,164 @@ const DialogContent = React.forwardRef<
 ))
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
+// A draggable + resizable dialog content. Unlike the standard centered
+// DialogContent, this one positions itself with explicit coordinates so the user
+// can drag it around (by the title bar) and resize it (native bottom-right grip).
+// The chosen size is persisted to localStorage under `storageKey`.
+const DraggableDialogContent = React.forwardRef<
+  React.ElementRef<typeof DialogPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    title?: React.ReactNode
+    storageKey?: string
+    defaultWidth?: number
+    defaultHeight?: number
+  }
+>(
+  (
+    {
+      className,
+      children,
+      title,
+      storageKey,
+      defaultWidth = 680,
+      defaultHeight = 680,
+      ...props
+    },
+    ref
+  ) => {
+    const [pos, setPos] = React.useState<{ x: number; y: number } | null>(null)
+    const [size, setSize] = React.useState<{ w: number; h: number }>(() => {
+      if (typeof window !== "undefined" && storageKey) {
+        try {
+          const saved = JSON.parse(localStorage.getItem(storageKey) || "null")
+          if (saved && saved.w && saved.h) return saved
+        } catch {
+          /* ignore malformed persisted size */
+        }
+      }
+      return { w: defaultWidth, h: defaultHeight }
+    })
+    const contentRef = React.useRef<HTMLDivElement | null>(null)
+    const dragRef = React.useRef<{
+      startX: number
+      startY: number
+      origX: number
+      origY: number
+    } | null>(null)
+
+    // Center the dialog on first open (kept hidden until positioned to avoid a flash).
+    React.useEffect(() => {
+      if (pos === null && typeof window !== "undefined") {
+        setPos({
+          x: Math.max(8, (window.innerWidth - size.w) / 2),
+          y: Math.max(8, (window.innerHeight - size.h) / 2),
+        })
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    // Keep React size state in sync with native resize, and persist it.
+    React.useEffect(() => {
+      const el = contentRef.current
+      if (!el) return
+      const ro = new ResizeObserver(() => {
+        const w = el.offsetWidth
+        const h = el.offsetHeight
+        if (!w || !h) return
+        setSize((prev) => (prev.w === w && prev.h === h ? prev : { w, h }))
+        if (storageKey) {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify({ w, h }))
+          } catch {
+            /* storage may be unavailable */
+          }
+        }
+      })
+      ro.observe(el)
+      return () => ro.disconnect()
+    }, [storageKey])
+
+    const onHeaderMouseDown = (e: React.MouseEvent) => {
+      if (!pos || e.button !== 0) return
+      e.preventDefault()
+      dragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        origX: pos.x,
+        origY: pos.y,
+      }
+      const onMove = (ev: MouseEvent) => {
+        const d = dragRef.current
+        if (!d) return
+        const nx = Math.min(
+          Math.max(0, d.origX + (ev.clientX - d.startX)),
+          window.innerWidth - 80
+        )
+        const ny = Math.min(
+          Math.max(0, d.origY + (ev.clientY - d.startY)),
+          window.innerHeight - 40
+        )
+        setPos({ x: nx, y: ny })
+      }
+      const onUp = () => {
+        dragRef.current = null
+        window.removeEventListener("mousemove", onMove)
+        window.removeEventListener("mouseup", onUp)
+      }
+      window.addEventListener("mousemove", onMove)
+      window.addEventListener("mouseup", onUp)
+    }
+
+    return (
+      <DialogPortal>
+        <DialogOverlay />
+        <DialogPrimitive.Content
+          ref={(node) => {
+            contentRef.current = node
+            if (typeof ref === "function") ref(node)
+            else if (ref)
+              (ref as React.MutableRefObject<HTMLDivElement | null>).current =
+                node
+          }}
+          onOpenAutoFocus={(e) => e.preventDefault()}
+          className={cn(
+            "fixed z-50 flex flex-col overflow-hidden border bg-background p-0 shadow-lg rounded-lg",
+            className
+          )}
+          style={{
+            left: pos?.x ?? 0,
+            top: pos?.y ?? 0,
+            width: size.w,
+            height: size.h,
+            minWidth: 380,
+            minHeight: 320,
+            maxWidth: "98vw",
+            maxHeight: "96vh",
+            resize: "both",
+            visibility: pos ? "visible" : "hidden",
+          }}
+          {...props}
+        >
+          <div
+            onMouseDown={onHeaderMouseDown}
+            className="flex items-center justify-between px-6 py-3 border-b cursor-move select-none bg-muted/30 shrink-0"
+          >
+            <DialogPrimitive.Title className="text-lg font-semibold leading-none tracking-tight">
+              {title}
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Close className="rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2">
+              <X className="h-4 w-4" />
+              <span className="sr-only">Close</span>
+            </DialogPrimitive.Close>
+          </div>
+          <div className="flex-1 overflow-y-auto p-6">{children}</div>
+        </DialogPrimitive.Content>
+      </DialogPortal>
+    )
+  }
+)
+DraggableDialogContent.displayName = "DraggableDialogContent"
+
 const DialogHeader = ({
   className,
   ...props
@@ -113,6 +271,7 @@ export {
   DialogTrigger,
   DialogClose,
   DialogContent,
+  DraggableDialogContent,
   DialogHeader,
   DialogFooter,
   DialogTitle,

@@ -248,8 +248,8 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
     if (!summaryStats) return;
     const B = () => ({ style: BorderStyle.SINGLE, size: 4, color: "808080" });
     const borders = { top: B(), bottom: B(), left: B(), right: B() };
-    const HEADER_LABELS = ["№", "Задача", "Исполнитель", "Срок", "Статус", "Информация о выполнении"];
-    const HEADER_WIDTHS = [600, 2800, 1800, 1400, 1400, 2800];
+    const HEADER_LABELS = ["№", "Задача", "Описание", "Исполнитель", "Срок", "Статус", "Информация о выполнении"];
+    const HEADER_WIDTHS = [600, 2600, 2600, 1700, 1300, 1300, 2600];
 
     const headerCell = (text: string, w: number) => new DocxTableCell({
       width: { size: w, type: WidthType.DXA },
@@ -266,17 +266,18 @@ export default function ReportsModal({ isOpen, onClose }: ReportsModalProps) {
       })],
     });
 
-    const makeTable = (tasks: Array<{ name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null }>) => new DocxTable({
+    const makeTable = (tasks: Array<{ name: string; assignee: string; dueDate: string; completed: boolean; completionNote?: string | null; description?: string | null }>) => new DocxTable({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
         new DocxTableRow({ tableHeader: true, children: HEADER_LABELS.map((t, i) => headerCell(t, HEADER_WIDTHS[i])) }),
         ...tasks.map((t, i) => new DocxTableRow({ children: [
           dataCell(String(i + 1), HEADER_WIDTHS[0], { center: true }),
           dataCell(t.name, HEADER_WIDTHS[1]),
-          dataCell(t.assignee, HEADER_WIDTHS[2]),
-          dataCell(format(parseISO(t.dueDate), "dd.MM.yyyy"), HEADER_WIDTHS[3], { center: true }),
-          dataCell(t.completed ? "Выполнено" : "В работе", HEADER_WIDTHS[4], { center: true, bold: true, color: t.completed ? "15803D" : "B45309" }),
-          dataCell(t.completionNote || "", HEADER_WIDTHS[5]),
+          dataCell(t.description || "", HEADER_WIDTHS[2]),
+          dataCell(t.assignee, HEADER_WIDTHS[3]),
+          dataCell(format(parseISO(t.dueDate), "dd.MM.yyyy"), HEADER_WIDTHS[4], { center: true }),
+          dataCell(t.completed ? "Выполнено" : "В работе", HEADER_WIDTHS[5], { center: true, bold: true, color: t.completed ? "15803D" : "B45309" }),
+          dataCell(t.completionNote || "", HEADER_WIDTHS[6]),
         ] })),
       ],
     });
@@ -450,6 +451,7 @@ function ReportTable({ tasks, selectedIds, onToggle }: { tasks: Array<{ id: numb
           {onToggle && <TableHead className="w-10 border-x text-center text-black no-print"></TableHead>}
           <TableHead className="w-12 border-x text-center text-black">#</TableHead>
           <TableHead className="border-x text-black">Задача</TableHead>
+          <TableHead className="border-x text-black">Описание</TableHead>
           <TableHead className="border-x text-black">Исполнитель</TableHead>
           <TableHead className="w-28 border-x text-black">Срок</TableHead>
           <TableHead className="w-24 border-x text-center text-black">Статус</TableHead>
@@ -466,6 +468,7 @@ function ReportTable({ tasks, selectedIds, onToggle }: { tasks: Array<{ id: numb
             )}
             <TableCell className="text-center border-x">{i + 1}</TableCell>
             <TableCell className="border-x font-medium">{task.name}</TableCell>
+            <TableCell className="border-x text-sm">{task.description || ""}</TableCell>
             <TableCell className="border-x">{task.assignee}</TableCell>
             <TableCell className="border-x text-sm">{format(parseISO(task.dueDate), "dd.MM.yyyy")}</TableCell>
             <TableCell className="text-center border-x">{task.completed ? "Выполнено" : "В работе"}</TableCell>

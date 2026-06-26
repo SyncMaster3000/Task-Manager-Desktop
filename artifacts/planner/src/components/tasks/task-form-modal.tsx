@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DraggableDialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -228,9 +228,12 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplic
 
   return (
     <Dialog open={isOpen} onOpenChange={open => { if (!open) { stopRecognition(); onClose(); } }}>
-      <DialogContent className="sm:max-w-[520px]">
-        <DialogHeader><DialogTitle>{isEditing ? "Редактировать задачу" : "Новая задача"}</DialogTitle></DialogHeader>
-
+      <DraggableDialogContent
+        title={isEditing ? "Редактировать задачу" : "Новая задача"}
+        storageKey="planner:taskFormSize"
+        defaultWidth={680}
+        defaultHeight={680}
+      >
         {recordingState === "listening" && (
           <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-800 text-sm text-red-600 dark:text-red-400">
             <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-500 opacity-75" /><span className="relative inline-flex rounded-full h-2 w-2 bg-red-500" /></span>
@@ -386,7 +389,7 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplic
             </DialogFooter>
           </form>
         </Form>
-      </DialogContent>
+      </DraggableDialogContent>
     </Dialog>
   );
 }

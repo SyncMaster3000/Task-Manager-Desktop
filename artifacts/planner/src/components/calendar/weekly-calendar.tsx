@@ -1,4 +1,4 @@
-import React, { useState, useRef, useCallback } from "react";
+import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Task, Category, useUpdateTask, getListTasksQueryKey, getGetStatsQueryKey } from "@workspace/api-client-react";
 import {
   startOfWeek, endOfWeek, startOfMonth, endOfMonth,
@@ -7,7 +7,7 @@ import {
   differenceInCalendarDays, startOfDay, getMonth, getYear,
 } from "date-fns";
 import { ru } from "date-fns/locale";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -51,6 +51,8 @@ interface CalendarProps {
   categories?: Category[];
   onEdit: (task: Task) => void;
   onCreate?: (date: Date, startTime?: string, endTime?: string) => void;
+  onComplete?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
 }
 interface SharedDragProps {
   draggingId: number | null;
@@ -58,6 +60,8 @@ interface SharedDragProps {
   categoryMap: Map<number, Category>;
   onEdit: (task: Task) => void;
   onCreate?: (date: Date, startTime?: string, endTime?: string) => void;
+  onComplete?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   onDragStart: (task: Task) => void;
   onDragEnd: () => void;
   onDragOver: (e: React.DragEvent<HTMLDivElement>, dayKey: string) => void;
@@ -67,7 +71,7 @@ interface SharedDragProps {
 }
 
 // ─── WEEK VIEW ───────────────────────────────────────────────────────────────
-function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean; tasks: Task[] }) {
+function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onComplete, onDelete, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean; tasks: Task[] }) {
   const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 });
   const allDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const weekDays = showWeekends ? allDays : allDays.slice(0, 5);
@@ -137,7 +141,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, c
                 )}
                 {allDayTasks.map((task, idx) => (
                   <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{ top: 4 + idx * 26, height: 22, left: 4, right: 4, position: "absolute" }}
-                    isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} compact />
+                    isDragging={draggingId === task.id} onClick={() => onEdit(task)} onComplete={onComplete} onDelete={onDelete} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} compact />
                 ))}
                 {timedTasks.map(task => {
                   const sm = timeToMinutes(task.startTime!);
@@ -146,7 +150,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, c
                   const height = Math.max(22, ((em - sm) / (TOTAL_HOURS * 60)) * TOTAL_HOURS * HOUR_HEIGHT);
                   return (
                     <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{ top, height, left: 4, right: 4, position: "absolute" }}
-                      isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
+                      isDragging={draggingId === task.id} onClick={() => onEdit(task)} onComplete={onComplete} onDelete={onDelete} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
                   );
                 })}
                 {isToday(day) && <CurrentTimeLine />}
@@ -160,7 +164,7 @@ function WeekView({ currentDate, showWeekends, tasks, draggingId, dragOverDay, c
 }
 
 // ─── MONTH VIEW ──────────────────────────────────────────────────────────────
-function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean }) {
+function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, categoryMap, onEdit, onCreate, onComplete, onDelete, onDragStart, onDragEnd, onDragOver, onDragLeave, onDrop, getTasksForDay }: SharedDragProps & { currentDate: Date; showWeekends: boolean }) {
   const firstDay = startOfMonth(currentDate);
   // Mon-based offset: Mon=0 ... Sun=6
   const rawOffset = getDay(firstDay); // Sun=0
@@ -206,7 +210,7 @@ function MonthView({ currentDate, showWeekends, draggingId, dragOverDay, categor
               <div className="space-y-0.5">
                 {dayTasks.slice(0, 3).map(task => (
                   <TaskChip key={task.id} task={task} category={task.categoryId != null ? categoryMap.get(task.categoryId) : undefined} style={{}} compact
-                    isDragging={draggingId === task.id} onClick={() => onEdit(task)} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
+                    isDragging={draggingId === task.id} onClick={() => onEdit(task)} onComplete={onComplete} onDelete={onDelete} onDragStart={() => onDragStart(task)} onDragEnd={onDragEnd} />
                 ))}
                 {dayTasks.length > 3 && <div className="text-[10px] text-muted-foreground pl-1">+{dayTasks.length - 3} ещё</div>}
               </div>
@@ -283,9 +287,10 @@ function YearView({ currentDate, tasks, onEdit, onMonthClick }: { currentDate: D
 }
 
 // ─── TASK CHIP ───────────────────────────────────────────────────────────────
-function TaskChip({ task, category, style, isDragging, compact, onClick, onDragStart, onDragEnd }: {
+function TaskChip({ task, category, style, isDragging, compact, onClick, onComplete, onDelete, onDragStart, onDragEnd }: {
   task: Task; category?: Category; style: React.CSSProperties; isDragging: boolean; compact?: boolean;
-  onClick: () => void; onDragStart: () => void; onDragEnd: () => void;
+  onClick: () => void; onComplete?: (task: Task) => void; onDelete?: (task: Task) => void;
+  onDragStart: () => void; onDragEnd: () => void;
 }) {
   const height = typeof style.height === "number" ? style.height : 30;
   const isSmall = height < 36;
@@ -293,20 +298,105 @@ function TaskChip({ task, category, style, isDragging, compact, onClick, onDragS
   const chipStyle: React.CSSProperties = useCategoryColor
     ? { ...style, backgroundColor: category!.color, borderColor: category!.color, color: "#fff" }
     : style;
+
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+  const updateTask = useUpdateTask();
+  const [editing, setEditing] = useState(false);
+  const [nameDraft, setNameDraft] = useState(task.name);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelPendingClick = () => {
+    if (clickTimer.current) { clearTimeout(clickTimer.current); clickTimer.current = null; }
+  };
+
+  // Clear any pending single-click timer if the chip unmounts (view switch,
+  // data refresh, drag rerender) so a stale onClick() can't open the editor.
+  useEffect(() => cancelPendingClick, []);
+
+  // Single click opens the full editor, but only after a short delay so a
+  // double-click (inline rename) can cancel it first.
+  const handleClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (editing) return;
+    cancelPendingClick();
+    clickTimer.current = setTimeout(() => { clickTimer.current = null; onClick(); }, 220);
+  };
+  const handleDoubleClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    cancelPendingClick();
+    setNameDraft(task.name);
+    setEditing(true);
+  };
+  const commitRename = () => {
+    const next = nameDraft.trim();
+    setEditing(false);
+    if (!next || next === task.name) return;
+    updateTask.mutate({ id: task.id, data: { name: next } }, {
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: getListTasksQueryKey() });
+        queryClient.invalidateQueries({ queryKey: getGetStatsQueryKey() });
+        toast({ title: "Переименовано", description: `«${next}»` });
+      },
+      onError: () => toast({ title: "Ошибка", variant: "destructive" }),
+    });
+  };
+
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div data-task-chip draggable
-          onDragStart={e => { e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; onDragStart(); }}
+        <div data-task-chip draggable={!editing}
+          onDragStart={e => { if (editing) { e.preventDefault(); return; } cancelPendingClick(); e.stopPropagation(); e.dataTransfer.effectAllowed = "move"; onDragStart(); }}
           onDragEnd={onDragEnd}
-          onClick={(e) => { e.stopPropagation(); onClick(); }}
-          className={cn("rounded px-1.5 py-0.5 text-left text-[11px] font-medium border cursor-grab active:cursor-grabbing select-none hover:opacity-90 transition-all overflow-hidden",
-            !useCategoryColor && getTaskColor(task), isDragging && "opacity-40 scale-95", compact ? "truncate" : "")}
+          onClick={handleClick}
+          onDoubleClick={handleDoubleClick}
+          className={cn("group relative rounded px-1.5 py-0.5 text-left text-[11px] font-medium border cursor-grab active:cursor-grabbing select-none hover:opacity-90 transition-all overflow-hidden",
+            !useCategoryColor && getTaskColor(task), isDragging && "opacity-40 scale-95", compact && !editing ? "truncate" : "")}
           style={chipStyle}
         >
-          <p className="truncate leading-tight font-semibold">{task.name}</p>
-          {!isSmall && task.startTime && task.endTime && <p className="text-[10px] opacity-80">{task.startTime}–{task.endTime}</p>}
-          {!isSmall && height > 52 && <p className="text-[10px] opacity-70 truncate">{task.assignee}</p>}
+          {editing ? (
+            <input
+              autoFocus
+              value={nameDraft}
+              onChange={e => setNameDraft(e.target.value)}
+              onClick={e => e.stopPropagation()}
+              onMouseDown={e => e.stopPropagation()}
+              onDoubleClick={e => e.stopPropagation()}
+              onKeyDown={e => {
+                e.stopPropagation();
+                if (e.key === "Enter") { e.preventDefault(); commitRename(); }
+                else if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
+              }}
+              onBlur={commitRename}
+              className="w-full bg-white/95 text-foreground rounded px-1 py-0.5 text-[11px] outline-none border border-white"
+            />
+          ) : (
+            <>
+              <p className="truncate leading-tight font-semibold pr-1">{task.name}</p>
+              {!isSmall && task.startTime && task.endTime && <p className="text-[10px] opacity-80">{task.startTime}–{task.endTime}</p>}
+              {!isSmall && height > 52 && <p className="text-[10px] opacity-70 truncate">{task.assignee}</p>}
+            </>
+          )}
+          {!editing && (onComplete || onDelete) && (
+            <div className="absolute top-0.5 right-0.5 flex gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
+              {onComplete && (
+                <button type="button" title="Отметить выполненной"
+                  onMouseDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); cancelPendingClick(); onComplete(task); }}
+                  className="w-4 h-4 flex items-center justify-center rounded bg-black/25 hover:bg-emerald-600 text-white">
+                  <Check className="w-3 h-3" />
+                </button>
+              )}
+              {onDelete && (
+                <button type="button" title="Удалить"
+                  onMouseDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); cancelPendingClick(); onDelete(task); }}
+                  className="w-4 h-4 flex items-center justify-center rounded bg-black/25 hover:bg-red-600 text-white">
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </TooltipTrigger>
       <TooltipContent side="right" className="max-w-[220px]">
@@ -315,7 +405,7 @@ function TaskChip({ task, category, style, isDragging, compact, onClick, onDragS
         {category && <p className="text-xs flex items-center gap-1"><span className="w-2 h-2 rounded-full inline-block" style={{ backgroundColor: category.color }} />{category.name}</p>}
         {task.startTime && <p className="text-xs">{task.startTime}–{task.endTime}</p>}
         {task.description && <p className="text-xs mt-1">{task.description}</p>}
-        <p className="text-xs opacity-60 italic mt-1">Перетащите для переноса • Нажмите для редактирования</p>
+        <p className="text-xs opacity-60 italic mt-1">Двойной клик — переименовать • Перетащите для переноса</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -338,7 +428,7 @@ function CurrentTimeLine() {
 }
 
 // ─── MAIN EXPORT ─────────────────────────────────────────────────────────────
-export default function WeeklyCalendar({ tasks, categories, onEdit, onCreate }: CalendarProps) {
+export default function WeeklyCalendar({ tasks, categories, onEdit, onCreate, onComplete, onDelete }: CalendarProps) {
   const categoryMap = React.useMemo(() => {
     const m = new Map<number, Category>();
     (categories ?? []).forEach((c) => m.set(c.id, c));
@@ -426,7 +516,7 @@ export default function WeeklyCalendar({ tasks, categories, onEdit, onCreate }: 
   };
 
   const dragProps: SharedDragProps = {
-    draggingId, dragOverDay, categoryMap, onEdit, onCreate,
+    draggingId, dragOverDay, categoryMap, onEdit, onCreate, onComplete, onDelete,
     onDragStart: handleDragStart, onDragEnd: handleDragEnd,
     onDragOver: handleDragOver, onDragLeave: () => setDragOverDay(null),
     onDrop: handleDrop, getTasksForDay,

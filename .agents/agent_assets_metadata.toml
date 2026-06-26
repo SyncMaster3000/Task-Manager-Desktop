@@ -1,8 +1,19 @@
 uploads = []
-generated = []
+
+[[generated]]
+id = "wwFk_cQEn1A5I_2GALpFk"
+uri = "file://artifacts/desktop/build/icon-src.png"
+type = "image"
+title = "planner app icon"
+
+[[generated]]
+id = "ICaNKjrGhfCNXSQG0miti"
+uri = "file://artifacts/planner/src/assets/calm-bg.png"
+type = "image"
+title = "calm light blue background"
 
 [[outputs]]
 id = "J_L1tRg-tkUdOcjVWgF0i"
 uri = "file://artifacts/desktop/release/Планировщик-win-x64.zip"
 type = "unspecified"
-title = "Планировщик (Windows x64) — номер темы в названии + изменяемые столбцы"
+title = "Планировщик — Windows (x64) сборка"

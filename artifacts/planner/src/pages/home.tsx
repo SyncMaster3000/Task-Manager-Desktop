@@ -19,6 +19,7 @@ import CategoriesModal from "@/components/categories/categories-modal";
 import ScheduleImportModal from "@/components/schedule/schedule-import-modal";
 import WeeklyCalendar from "@/components/calendar/weekly-calendar";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import calmBg from "@/assets/calm-bg.jpg";
 
 type MainTab = "list" | "calendar" | "longterm";
 type ListTab = "all" | "active" | "completed";
@@ -165,7 +166,13 @@ export default function Home() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="relative min-h-screen text-foreground flex flex-col">
+      <div className="fixed inset-0 -z-10 bg-background" aria-hidden />
+      <div
+        className="fixed inset-0 -z-10 bg-cover bg-center opacity-30 dark:opacity-10 pointer-events-none"
+        style={{ backgroundImage: `url(${calmBg})` }}
+        aria-hidden
+      />
       <header className="border-b bg-card">
         <div className="w-full px-6 py-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -292,6 +299,8 @@ export default function Home() {
               categories={categories || []}
               onEdit={handleEdit}
               onCreate={handleCreateFromCalendar}
+              onComplete={handleComplete}
+              onDelete={setTaskToDelete}
             />
           </TabsContent>
 
