@@ -97,14 +97,35 @@ const DraggableDialogContent = React.forwardRef<
     } | null>(null)
 
     // Center the dialog on first open (kept hidden until positioned to avoid a flash).
+    // Clamp the displayed size to the window so the dialog always fits fully.
     React.useEffect(() => {
       if (pos === null && typeof window !== "undefined") {
+        const safeW = Math.min(size.w, window.innerWidth - 32)
+        const safeH = Math.min(size.h, window.innerHeight - 32)
         setPos({
-          x: Math.max(8, (window.innerWidth - size.w) / 2),
-          y: Math.max(8, (window.innerHeight - size.h) / 2),
+          x: Math.max(8, Math.round((window.innerWidth - safeW) / 2)),
+          y: Math.max(8, Math.round((window.innerHeight - safeH) / 2)),
         })
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [])
+
+    // Keep the dialog within window bounds when the window is resized.
+    React.useEffect(() => {
+      const onResize = () => {
+        setPos((prev) => {
+          if (!prev) return prev
+          const el = contentRef.current
+          const w = el ? el.offsetWidth : 200
+          const h = el ? el.offsetHeight : 100
+          return {
+            x: Math.max(0, Math.min(prev.x, window.innerWidth - Math.min(w, 80))),
+            y: Math.max(0, Math.min(prev.y, window.innerHeight - Math.min(h, 40))),
+          }
+        })
+      }
+      window.addEventListener("resize", onResize)
+      return () => window.removeEventListener("resize", onResize)
     }, [])
 
     // Keep React size state in sync with native resize, and persist it.

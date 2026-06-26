@@ -5,7 +5,7 @@ import * as z from "zod";
 import { Dialog, DraggableDialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { AutoResizeTextarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -254,7 +254,7 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplic
             {/* Description */}
             <FormField control={form.control} name="description" render={({ field }) => (
               <FormItem><FormLabel>Описание</FormLabel>
-                <div className="flex gap-1 items-start"><FormControl><Textarea placeholder="Необязательное описание" className="min-h-[200px] resize-y" {...field} /></FormControl><MicBtn field="description" /></div>
+                <div className="flex gap-1 items-start"><FormControl><AutoResizeTextarea placeholder="Необязательное описание" {...field} /></FormControl><MicBtn field="description" /></div>
                 <FormMessage />
               </FormItem>
             )} />
@@ -318,7 +318,7 @@ export default function TaskFormModal({ isOpen, onClose, task, prefill, onDuplic
             )}
 
             {/* Priority + Time */}
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <FormField control={form.control} name="priority" render={({ field }) => (
                 <FormItem><FormLabel>Приоритет</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
